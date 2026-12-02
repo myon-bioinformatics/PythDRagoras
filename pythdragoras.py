@@ -49,6 +49,47 @@ def classification_metrics(tp: int, fp: int, fn: int, tn: int) -> dict:
                 none_reasons={key: reasons[key] if value is None else None for key, value in values.items()})
 
 
+def _finite_logit(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise DataError("logits must be finite real numbers")
+    return value
+
+
+def sigmoid(x: float) -> float:
+    """Stable logistic function. Branch on the sign to avoid exp overflow."""
+    x = _finite_logit(x)
+    if x >= 0:
+        return 1 / (1 + math.exp(-x))
+    z = math.exp(x)
+    return z / (1 + z)
+
+
+def softmax(logits) -> list[float]:
+    """Normalize finite logits by subtracting the maximum before exponentiating."""
+    values = [_finite_logit(x) for x in logits]
+    if not values:
+        raise DataError("softmax requires at least one logit")
+    top = max(values)
+    weights = [math.exp(x - top) for x in values]
+    total = math.fsum(weights)
+    return [w / total for w in weights]
+
+
+def softmax_top_bounds(count: int, gap: float) -> tuple[float, float]:
+    """Bounds for the largest softmax probability from n and top-minus-runner-up.
+
+    With d >= 0, 1/(1+(n-1)exp(-d)) <= p_max <= 1/(1+exp(-d)).
+    Both limits coincide for two classes. These are real-arithmetic bounds
+    evaluated in floating point, not certified outward-rounded intervals.
+    """
+    if type(count) is not int or count < 2:
+        raise DataError("count must be an integer >= 2")
+    gap = _finite_logit(gap)
+    if gap < 0:
+        raise DataError("top minus runner-up gap must be nonnegative")
+    return sigmoid(gap - math.log(count - 1)), sigmoid(gap)
+
+
 def binom_tail(n: int, k: int, p: float) -> float:
     """P(X >= k), X ~ Binomial(n, p)。"""
     return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1))
