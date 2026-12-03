@@ -54,36 +54,11 @@ jobs:
       - name: Render and verify shared comparison grids
         env:
           PYTHONPATH: ${{ github.workspace }}/.test-deps/ascii_artist
-        run: |
-          python -S - <<'PY'
-          import json
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          from ascii_artist import grid_svg
-          folder = Path("build/three-way-survey")
-          paths = sorted(folder.glob("*.grid.json"))
-          assert paths, "missing comparison grids"
-          for path in paths:
-              data = json.loads(path.read_text())
-              matrix = data["matrix"]
-              colors = {str(p["value"]): p["color"] for p in data["items"]}
-              output = folder / path.name.replace(".grid.json", ".svg")
-              output.write_text(grid_svg(data, pixel_width=512, pixel_height=512), encoding="utf-8")
-              root = ET.parse(output).getroot()
-              rects = list(root.iter("{http://www.w3.org/2000/svg}rect"))
-              assert len(rects) == sum(map(len, matrix))
-              for rect, (y, x, v) in zip(rects, ((y, x, v) for y, row in enumerate(matrix)
-                                                   for x, v in enumerate(row)), strict=True):
-                  assert (rect.get("data-grid-row"), rect.get("data-grid-column"),
-                          rect.get("data-grid-value"), rect.get("fill")) == (
-                              str(y), str(x), str(v), colors[str(v)])
-          PY
+        run: python -S scripts/ci_checks.py render-survey-grids
       - name: Run topology, phase-ring and Boolean probe experiments
         run: python -S pythlib/littlebit_jev_5way_survey.py --trials 25
       - name: Write readable summary
-        run: |
-          cat build/three-way-survey/report.md >> "$GITHUB_STEP_SUMMARY"
-          cat build/five-way-survey/report.md >> "$GITHUB_STEP_SUMMARY"
+        run: python -S scripts/ci_checks.py append-survey-summary
       - name: Preserve raw measurements and colored comparisons
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

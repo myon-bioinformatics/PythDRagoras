@@ -88,17 +88,21 @@ def test_every_action_is_pinned_to_its_reviewed_commit():
 # ==== CI setup: interpreter prepared before the first python/uv command, Node 26 guard, verify-only vendor dispatch
 
 def test_vendor_dispatch_verifies_lock_on_resolved_parent_main():
-    fleet.workflow_job(ROOT, "vendor-dispatch", node_floor=26, dispatch_lock="vendor.lock.json",
-                       setup="astral-sh/setup-uv@", inputs=('python-version: "3.15"', "activate-environment: true"))
+    job = fleet.workflow_job(ROOT, "vendor-dispatch", node_floor=26,
+                           setup="astral-sh/setup-uv@", inputs=('python-version: "3.15"', "activate-environment: true"))
+    assert 'PARENT_REPOSITORY_ID: "638801160"' in job
+    assert "ci_checks.py resolve-parent" in job
+    assert "ci_checks.py verify-parent-runtime --dir .parent-driver" in job
+    assert "pilot/vendor_dispatch.py --manifest vendor.lock.json" in job
+    assert "--record" not in job
 
 
 def test_ci_requires_node_for_node_entry_parity():
-    # The test job must set up Python, then Node, before running its pytest suite (NODE is required in every CI job).
-    job = fleet.workflow_job(ROOT, "test", setup="astral-sh/setup-uv@",
+    # The test job must set up Python and declarative Node >= 26 before running its pytest suite.
+    job = fleet.workflow_job(ROOT, "test", node_floor=26, setup="astral-sh/setup-uv@",
                              inputs=('python-version: "${{ matrix.python == \'3.x\' && \'3\' || matrix.python }}"', "activate-environment: true"))
     assert "actions/setup-node@" in job
     assert "node-version: '26'" in job
-    assert "Require supported Node in parity CI" in job
 
 
 # ==== Node entry: parity with each tool's .py, and the launcher contract under each tool's <TOOL>_PYTHON

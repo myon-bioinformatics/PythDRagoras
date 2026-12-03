@@ -31,6 +31,10 @@ KNOWN_EXCEPTIONS = {
     ("tests/test_standalone_examples.py", "path:scripts"),
     # Aoi の scripts/check_c001_exploratory_candidates.py を importlib で読む
     ("tests/test_c001_exploratory_candidates.py", "path:scripts/check_c001_exploratory_candidates.py"),
+    # verify-3way-survey.yml が ascii_artist をチェックアウトして使う描画サブコマンド
+    ("scripts/ci_checks.py", "import:ascii_artist"),
+    # このリポジトリの scripts/ci_checks.py。Aoi の scripts/ ではない
+    ("tests/test_littlebit_holdout_drift.py", "path:scripts"),
 }
 
 

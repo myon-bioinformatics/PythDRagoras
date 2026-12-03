@@ -67,75 +67,10 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
       - name: Resolve Aoi ref
-        shell: bash
         env:
           AOI_REF: ""
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          export GIT_TERMINAL_PROMPT=0
-          repository="myon-bioinformatics/Aoi"
-          repository_id="1402862784"
-          url="https://github.com/myon-bioinformatics/Aoi"
-          curl_args=(
-            -fsSL
-            -H "Accept: application/vnd.github+json"
-            -H "User-Agent: pythdragoras-ci"
-            -H "X-GitHub-Api-Version: 2022-11-28"
-          )
-          if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-            curl_args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
-          fi
-          meta="$(curl "${curl_args[@]}" "https://api.github.com/repos/${repository}")"
-          AOI_REPOSITORY="$repository" AOI_REPOSITORY_ID="$repository_id" python3 -c '
-          import json, os, sys
-          meta = json.load(sys.stdin)
-          expected_name = os.environ["AOI_REPOSITORY"]
-          expected_id = int(os.environ["AOI_REPOSITORY_ID"])
-          if type(meta.get("id")) is not int or meta["id"] != expected_id:
-              raise SystemExit("Aoi repository id mismatch")
-          if meta.get("full_name") != expected_name:
-              raise SystemExit("Aoi repository name mismatch")
-          ' <<<"$meta"
-
-          requested="${AOI_REF:-}"
-          if [[ "$requested" == *" "* || "$requested" == *$'\t'* || "$requested" == *$'\n'* || "$requested" == -* ]]; then
-            echo "::error::Aoi ref must be a branch name, refs/..., or a 40-hex commit" >&2
-            exit 1
-          fi
-          if [[ -z "$requested" ]]; then
-            ref="refs/heads/main"
-          elif [[ "$requested" == refs/* ]]; then
-            ref="$requested"
-          elif [[ "$requested" =~ ^[0-9a-fA-F]{40}$ ]]; then
-            ref=""
-          else
-            ref="refs/heads/${requested}"
-          fi
-          if [[ -n "$ref" ]]; then
-            listing="$(git ls-remote -- "$url" "$ref")"
-            sha=""
-            while IFS=$'\t' read -r got_sha got_ref; do
-              [[ -z "${got_sha:-}" ]] && continue
-              if [[ "$got_ref" == "$ref" ]]; then
-                sha="$got_sha"
-                break
-              fi
-            done <<<"$listing"
-            label="$ref"
-          else
-            sha="$(printf '%s' "$requested" | tr '[:upper:]' '[:lower:]')"
-            label="commit"
-          fi
-          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Could not resolve ${url} ${label}" >&2
-            exit 1
-          fi
-          echo "AOI_SHA=${sha}" >> "$GITHUB_ENV"
-          {
-            echo "### Aoi"
-            echo "Resolved \`${label}\` of \`${repository}\` (${repository_id}) to \`${sha}\`."
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: python scripts/ci_checks.py resolve-aoi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/Aoi
@@ -145,16 +80,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
-      - name: Require supported Node in parity CI
-        run: node -e "if (+process.versions.node.split('.')[0] < 26) process.exit(1)"
       - name: Replace Aoi pythdragoras/ with this repository's tree
-        run: |
-          rm -rf .test-deps/aoi/pythdragoras
-          mkdir .test-deps/aoi/pythdragoras
-          git archive HEAD | tar -x -C .test-deps/aoi/pythdragoras
-          # 置き換えた tree を index に載せて、git に登録したファイルで照合するテストが同じものを見るようにする
-          git -C .test-deps/aoi add -A pythdragoras
-          test "$(git -C .test-deps/aoi write-tree --prefix=pythdragoras/)" = "$(git rev-parse 'HEAD^{tree}')"
+        run: python scripts/ci_checks.py stage-aoi-tree --aoi .test-deps/aoi
       - run: python -m compileall -q -x '\.test-deps' .
       # 依存は Aoi の lock（pytest・polars・numpy）を使う。このリポジトリのルートは uv tool の pyproject だけで、依存グループも uv.lock も持たない
       - name: Test with JUnit
@@ -194,53 +121,8 @@ jobs:
         id: parent
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PARENT_REPOSITORY: myon-bioinformatics/myon-bioinformatics
           PARENT_REPOSITORY_ID: "638801160"
-        run: |
-          set -euo pipefail
-          export GIT_TERMINAL_PROMPT=0
-          repository="${PARENT_REPOSITORY}"
-          repository_id="${PARENT_REPOSITORY_ID}"
-          url="https://github.com/${repository}"
-          curl_args=(
-            -fsSL
-            -H "Accept: application/vnd.github+json"
-            -H "User-Agent: pythdragoras-ci"
-            -H "X-GitHub-Api-Version: 2022-11-28"
-          )
-          if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-            curl_args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
-          fi
-          meta="$(curl "${curl_args[@]}" "https://api.github.com/repos/${repository}")"
-          PARENT_REPOSITORY="$repository" PARENT_REPOSITORY_ID="$repository_id" python3 -c '
-          import json, os, sys
-          meta = json.load(sys.stdin)
-          expected_name = os.environ["PARENT_REPOSITORY"]
-          expected_id = int(os.environ["PARENT_REPOSITORY_ID"])
-          if type(meta.get("id")) is not int or meta["id"] != expected_id:
-              raise SystemExit("parent repository id mismatch")
-          if meta.get("full_name") != expected_name:
-              raise SystemExit("parent repository name mismatch")
-          ' <<<"$meta"
-          ref="refs/heads/main"
-          listing="$(git ls-remote -- "$url" "$ref")"
-          sha=""
-          while IFS=$'\t' read -r got_sha got_ref; do
-            [[ -z "${got_sha:-}" ]] && continue
-            if [[ "$got_ref" == "$ref" ]]; then
-              sha="$got_sha"
-              break
-            fi
-          done <<<"$listing"
-          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Could not resolve ${url} ${ref}" >&2
-            exit 1
-          fi
-          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Parent"
-            echo "Resolved \`${ref}\` of \`${repository}\` (${repository_id}) to \`${sha}\`."
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: python scripts/ci_checks.py resolve-parent
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/myon-bioinformatics
@@ -251,28 +133,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
-      - name: Verify vendor lock
+      - name: Verify parent runtime
         env:
           PARENT_SHA: ${{ steps.parent.outputs.sha }}
-        run: |
-          set -euo pipefail
-          got=$(git -C .parent-driver rev-parse HEAD)
-          if [[ "$got" != "$PARENT_SHA" ]]; then
-            echo "parent checkout does not match the resolved sha" >&2
-            exit 1
-          fi
-          node_major=$(node -p "process.versions.node.split('.')[0]")
-          if [[ "$node_major" -lt 26 ]]; then
-            echo "node ${node_major} is older than 26" >&2
-            exit 1
-          fi
-          python - <<'PY'
-          import sys
-          if sys.version_info < (3, 11):
-              raise SystemExit("uv lane requires Python 3.11 or newer")
-          PY
-          command -v uv >/dev/null
-          python .parent-driver/pilot/vendor_dispatch.py --manifest vendor.lock.json
+        run: python scripts/ci_checks.py verify-parent-runtime --dir .parent-driver
+      - name: Verify vendor lock
+        run: python .parent-driver/pilot/vendor_dispatch.py --manifest vendor.lock.json
 
   failure-identity:
     needs: [changes, test, vendor-dispatch, actionlint, python-result-parity]
@@ -294,6 +160,8 @@ jobs:
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
+    with:
+      enforce-rfp: true
 
   # 🔁 own sources follow main: on schedule / manual run, take main of own repositories and push to main
   follow-main:
@@ -303,9 +171,4 @@ jobs:
       contents: write
     with:
       node-version: "26"
-      check: |
-        git clone -q --depth 1 https://github.com/myon-bioinformatics/Aoi .test-deps/aoi
-        rm -rf .test-deps/aoi/pythdragoras && mkdir .test-deps/aoi/pythdragoras
-        git ls-files -z | xargs -0 cp --parents -t .test-deps/aoi/pythdragoras
-        git -C .test-deps/aoi add -A pythdragoras
-        cd .test-deps/aoi && uv run --locked pytest -q -c pyproject.toml pythdragoras/tests
+      check: python3 scripts/ci_checks.py follow-main-check

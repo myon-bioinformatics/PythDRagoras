@@ -462,12 +462,15 @@ def test_report_only_reviewed_source_divergence_still_warns_on_further_drift(pro
 
 def test_ci_resolves_aoi_main_without_hard_pinning_its_sha():
     workflow = (SOURCE_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    helper = (SOURCE_ROOT / "scripts" / "ci_checks.py").read_text(encoding="utf-8")
     readme = (SOURCE_ROOT / "README.md").read_text(encoding="utf-8")
     assert "AOI_SHA:" not in workflow
-    assert "git ls-remote" in workflow
-    assert "https://github.com/myon-bioinformatics/Aoi" in workflow
-    assert "refs/heads/main" in workflow
-    assert "GITHUB_STEP_SUMMARY" in workflow
+    assert "ci_checks.py resolve-aoi" in workflow
+    assert "git" in helper and "ls-remote" in helper
+    assert "myon-bioinformatics/Aoi" in workflow
+    assert "myon-bioinformatics/Aoi" in helper
+    assert "refs/heads/main" in helper
+    assert "GITHUB_STEP_SUMMARY" in helper
     assert "AOI_REF" in workflow
     assert "workflow_dispatch:" not in workflow
     assert "schedule:" in workflow
