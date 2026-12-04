@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import pythdragoras as pd
+from pythlib import bit_representation as br
 from pythlib import littlebit_survey as ls
 
 
@@ -89,16 +90,17 @@ def test_rotate_and_ternary():
     assert pd.rotate_8bit(0xFF) == 0xFF
     assert all(pd.rotate_8bit(pd.rotate_8bit(v, 3), 5) == v for v in range(256))
     assert [ls.fairyfuse_ternary_diff(v, 100, 24) for v in (130, 124, 100, 76, 70)] == [1, 0, 0, 0, -1]
-    assert pd.row_offsets(5, 4) == ([0, 5, 10, 15], 20)
+    assert br.row_offsets(5, 4) == ([0, 5, 10, 15], 20)
     for dims in ((0, 4), (5, 0), (True, 4), (5, 1.5), (-1, 2)):
         with pytest.raises(ValueError, match="positive integer dimensions"):
-            pd.row_offsets(*dims)
+            br.row_offsets(*dims)
 
 
 def _core_nodes():
     found = {}
     for module, names in ((ls, ls.CORE_FUNCTIONS),
-                          (pd, ("walsh_hadamard8", "rotate_8bit", "ternary_mask_l1", "row_offsets"))):
+                          (pd, ("walsh_hadamard8", "rotate_8bit", "ternary_mask_l1")),
+                          (br, ("row_offsets",))):
         wanted = set(names)
         tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
         local = {node.name: node for node in tree.body

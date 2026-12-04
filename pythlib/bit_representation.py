@@ -1,4 +1,4 @@
-"""Lossless representation adapters; no change to numeric inference kernels.
+"""Lossless representation adapters and exact grid offsets; no change to numeric inference kernels.
 
 Digits are most-significant first tuples, not ambiguous concatenated glyphs.
 The tuple format is project-specific; base 256 digits are bytes only when packed.
@@ -223,3 +223,18 @@ def rgb8_from_bytes(data):
     if type(data) is not bytes or len(data) != 3:
         raise ValueError('RGB requires exactly three bytes')
     return integer_to_rgb8(int.from_bytes(data, 'big'))
+
+def row_offsets(width: int, height: int) -> tuple[list[int], int]:
+    """Return row origins and cell count for a positive integer grid.
+
+    This is the single multiplication-free coordinate kernel for LittleBit
+    surveys; display and experimentation remain in their specialist modules.
+    """
+    if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
+        raise ValueError("positive integer dimensions required")
+    offsets, total = [], 0
+    for _ in range(height):
+        offsets.append(total)
+        total += width
+    return offsets, total
+

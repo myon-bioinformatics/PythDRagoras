@@ -31,6 +31,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, _root)
 
 import pythdragoras as pd
+from pythlib.bit_representation import row_offsets
 
 WIDTH = 64
 HEIGHT = 64
@@ -151,7 +152,7 @@ class ThreeWaySurveyEngine:
                  min_links=MIN_LINKS, strides=LINK_STRIDES):
         self.width = width
         self.height = height
-        self.offsets, _ = pd.row_offsets(width, height)
+        self.offsets, _ = row_offsets(width, height)
         self.ternary_threshold = ternary_threshold
         self.energy_threshold = energy_threshold
         self.delta_e_threshold = delta_e_threshold

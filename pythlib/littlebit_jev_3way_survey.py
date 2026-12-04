@@ -25,6 +25,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, _root)
 
 import pythdragoras as pd
+from pythlib.bit_representation import row_offsets
 
 
 STRIDES = (1, 2, 4)
@@ -85,7 +86,7 @@ def reconstruct_blind(history, width, height):
     An edge must have a reciprocal direction bit in the other surviving node.
     There is no interpolation/filling: the output is a sparse support mask.
     """
-    offsets, _ = pd.row_offsets(width, height)
+    offsets, _ = row_offsets(width, height)
     result = set()
     for idx, info in history.items():
         x, y = idx % width, idx // width
@@ -122,7 +123,7 @@ def run_5way_anisotropic_fixed_point(
     """
     history_topo = {idx: (val["topo"] if isinstance(val, dict) else val)
                     for idx, val in blind_history.items()}
-    offsets, _ = pd.row_offsets(w, h)
+    offsets, _ = row_offsets(w, h)
     active_nodes: set[int] = set(history_topo.keys())
     strides = (0, 1, 2, 3)
     dirs = ((-1, 0), (1, 0), (0, -1), (0, 1))
@@ -195,7 +196,7 @@ def supplied_reconstruction(history, width, height):
     Kept ONLY for reproducing the proposal; do not use its shifted mask as a
     translation sensitivity measurement.
     """
-    offsets, _ = pd.row_offsets(width, height)
+    offsets, _ = row_offsets(width, height)
     normal, shifted = set(), set()
     for idx, info in history.items():
         x, y = idx % width, idx // width
@@ -221,7 +222,7 @@ class ThreeWaySurveyEngine:
     def __init__(self, patches, width, height):
         if width <= 0 or height <= 0:
             raise ValueError("positive dimensions required")
-        self.offsets, _ = pd.row_offsets(width, height)
+        self.offsets, _ = row_offsets(width, height)
         if len(patches) != self.offsets[-1] + width:
             raise ValueError("patch count does not match grid")
         self.patches, self.w, self.h = patches, width, height
