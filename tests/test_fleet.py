@@ -88,7 +88,7 @@ def test_every_action_is_pinned_to_its_reviewed_commit():
 # ==== CI setup: interpreter prepared before the first python/uv command, Node 26 guard, verify-only vendor dispatch
 
 def test_vendor_dispatch_verifies_lock_on_resolved_parent_main():
-    job = fleet.workflow_job(ROOT, "vendor-dispatch",
+    job = fleet.workflow_job(ROOT, "vendor-dispatch", node_floor=26,
                              setup="astral-sh/setup-uv@", inputs=('python-version: "3.15"', "activate-environment: true"))
     assert "actions/setup-node@" in job
     assert 'node-version: "26"' in job
@@ -98,7 +98,7 @@ def test_vendor_dispatch_verifies_lock_on_resolved_parent_main():
 
 def test_ci_requires_node_for_node_entry_parity():
     # The test job must set up Python, then Node, before running its pytest suite (NODE is required in every CI job).
-    job = fleet.workflow_job(ROOT, "test", setup="astral-sh/setup-uv@",
+    job = fleet.workflow_job(ROOT, "test", node_floor=26, setup="astral-sh/setup-uv@",
                              inputs=('python-version: "${{ matrix.python == \'3.x\' && \'3\' || matrix.python }}"', "activate-environment: true"))
     assert "actions/setup-node@" in job
     assert "node-version: '26'" in job
@@ -172,3 +172,27 @@ class SharedFailureHandoffTests(unittest.TestCase):
         self.assertIn("contents: read", job)
         self.assertIn("actions: read", job)
         self.assertNotIn(": write", job)
+
+def test_ci_ref_resolution_rejects_ambiguous_wrong_and_failed_results(monkeypatch, tmp_path):
+    from argparse import Namespace
+    from types import SimpleNamespace
+    helper = load_vendored("pythdragoras_ci_helper_test", "scripts/ci_checks.py")
+    cli = helper._load_cli_args()
+    monkeypatch.setattr(helper, "_verify_repo_identity", lambda *_: None)
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    ref, sha = "refs/heads/main", "a" * 40
+    args = Namespace(repo="myon-bioinformatics/Aoi", repo_id=1402862784, ref=ref,
+                     heading="Aoi", ref_env="", env_var="", output_name="sha")
+    for remote in (f"{sha}\trefs/heads/other\n", f"{sha}\t{ref}\n{sha}\t{ref}\n", ""):
+        monkeypatch.setattr(cli, "run_command", lambda *a, **k: SimpleNamespace(returncode=0, stdout=remote, stderr=""))
+        with pytest.raises(SystemExit):
+            helper._cmd_resolve_repo(args)
+        assert not output.exists()
+    monkeypatch.setattr(cli, "run_command", lambda *a, **k: SimpleNamespace(returncode=None, stdout="", stderr=""))
+    assert helper._cmd_resolve_repo(args) != 0
+    assert not output.exists()
+    monkeypatch.setattr(cli, "run_command", lambda *a, **k: SimpleNamespace(returncode=0, stdout=f"{sha}\t{ref}\n", stderr=""))
+    assert helper._cmd_resolve_repo(args) == 0
+    assert output.read_text(encoding="utf-8") == f"sha={sha}\n"

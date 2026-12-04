@@ -88,12 +88,13 @@ def _cmd_resolve_repo(args: argparse.Namespace) -> int:
             if res.stderr:
                 sys.stderr.write(res.stderr)
             return int(res.returncode or 1)
-        sha = ""
-        for line in (res.stdout or "").splitlines():
-            parts = line.split("\t", 1)
-            if len(parts) == 2 and parts[1] == ref:
-                sha = parts[0]
-                break
+        lines = (res.stdout or "").splitlines()
+        if len(lines) != 1:
+            raise SystemExit(f"Could not resolve a single ref for {args.repo} {ref}")
+        parts = lines[0].split("\t")
+        if len(parts) != 2 or parts[1] != ref:
+            raise SystemExit(f"Resolved ref does not match {ref}")
+        sha = parts[0]
         label = ref
     else:
         sha = requested.lower()
@@ -220,7 +221,7 @@ def _cmd_verify_vendor_dispatch(args: argparse.Namespace) -> int:
         cwd=ROOT,
         capture=False,
     )
-    return int(res.returncode or 0)
+    return int(res.returncode if res.returncode is not None else 1)
 
 
 def _cmd_follow_main_check(args: argparse.Namespace) -> int:
@@ -243,7 +244,7 @@ def _cmd_follow_main_check(args: argparse.Namespace) -> int:
         cwd=aoi_dir,
         capture=False,
     )
-    return int(test_res.returncode or 0)
+    return int(test_res.returncode if test_res.returncode is not None else 1)
 
 
 def _cmd_render_survey_grids(args: argparse.Namespace) -> int:
