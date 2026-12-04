@@ -154,18 +154,8 @@ def convert_radix_number(text, from_base, to_base):
     return ('-' if numerator < 0 else '') + prefix + raw[:-digits] + '.' + raw[-digits:]
 
 
-def row_offsets(w, h):
-    if type(w) is not int or type(h) is not int or w <= 0 or h <= 0:
-        raise ValueError('positive integer dimensions required')
-    offsets, offset = [], 0
-    for _ in range(h):
-        offsets.append(offset)
-        offset += w
-    return offsets, offset
-
-
 def compute_row_masks(w, h):
-    offsets, total = row_offsets(w, h)
+    offsets, total = pd.row_offsets(w, h)
     right = left = 0
     row = (1 << (w - 1)) - 1
     for offset in offsets:
@@ -180,7 +170,7 @@ def validate_board(board, universe):
 
 
 def pack_to_bitboard(nodes, w, h):
-    _, total = row_offsets(w, h)
+    _, total = pd.row_offsets(w, h)
     board = 0
     for idx in nodes:
         if type(idx) is not int or not 0 <= idx < total:
@@ -424,7 +414,7 @@ def reconstruct_fixed_point(history, w, h, anisotropy_x_shift=0):
     Every edge must be reciprocal. Only complete four-edge unit squares lock.
     X/Y coexistence is a corner bonus; it does not create diagonal samples.
     """
-    offsets, total = row_offsets(w, h)
+    offsets, total = pd.row_offsets(w, h)
     if type(anisotropy_x_shift) is not int or not 0 <= anisotropy_x_shift <= 4:
         raise ValueError('anisotropy shift must be 0..4')
     if any(type(i) is not int or not 0 <= i < total or type(t) is not int
@@ -471,7 +461,7 @@ def reconstruct_fixed_point(history, w, h, anisotropy_x_shift=0):
 
 class FiveWaySurveyEngine:
     def __init__(self, patches, width, height):
-        self.offsets, total = row_offsets(width, height)
+        self.offsets, total = pd.row_offsets(width, height)
         if len(patches) != total:
             raise ValueError('patch count does not match grid')
         self.patches, self.w, self.h = patches, width, height
@@ -578,7 +568,7 @@ def rotate_support_slots(board, w, h, shift):
     n = len(nodes)
     if not n:
         return dict(board=0, input_count=0, output_count=0, cropped_points=0, merged_points=0)
-    offsets, _ = row_offsets(w, h)
+    offsets, _ = pd.row_offsets(w, h)
     sx, sy = sum(i % w for i in nodes), sum(i // w for i in nodes)
     denominator = n << 14
     transformed, cropped = set(), 0

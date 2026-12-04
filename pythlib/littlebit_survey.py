@@ -56,16 +56,6 @@ def fairyfuse_ternary_diff(value, reference, threshold):
     return 0
 
 
-def row_offsets(width, height):
-    """各行の先頭添字。width を足し合わせて作る（乗算なし）。"""
-    offsets = []
-    acc = 0
-    for _ in range(height):
-        offsets.append(acc)
-        acc += width
-    return offsets
-
-
 def zeros(n):
     return [0 for _ in range(n)]
 
@@ -161,7 +151,7 @@ class ThreeWaySurveyEngine:
                  min_links=MIN_LINKS, strides=LINK_STRIDES):
         self.width = width
         self.height = height
-        self.offsets = row_offsets(width, height)
+        self.offsets, _ = pd.row_offsets(width, height)
         self.ternary_threshold = ternary_threshold
         self.energy_threshold = energy_threshold
         self.delta_e_threshold = delta_e_threshold
@@ -270,7 +260,7 @@ class ThreeWaySurveyEngine:
                 "iou_shifted": region_iou(shift_region(region, shift[0], shift[1], self.width, self.height), truth)}
 
 
-CORE_FUNCTIONS = ("fairyfuse_ternary_diff", "row_offsets", "zeros",
+CORE_FUNCTIONS = ("fairyfuse_ternary_diff", "zeros",
                   "patch_energy", "region_iou", "shift_region", "center_of_mass",
                   "LittleBitTernaryPatch", "ThreeWaySurveyEngine")
 

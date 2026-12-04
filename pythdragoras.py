@@ -69,6 +69,22 @@ def ternary_mask_l1(ap, an, bp, bn):
     return (conflict << 1) + vacancy
 
 
+
+def row_offsets(width: int, height: int) -> tuple[list[int], int]:
+    """Return row origins and cell count for a positive integer grid.
+
+    This is the single multiplication-free coordinate kernel for LittleBit
+    surveys; display and experimentation remain in their specialist modules.
+    """
+    if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
+        raise ValueError("positive integer dimensions required")
+    offsets, total = [], 0
+    for _ in range(height):
+        offsets.append(total)
+        total += width
+    return offsets, total
+
+
 def classification_metrics(tp: int, fp: int, fn: int, tn: int) -> dict:
     """Diagnostic classification axes; never change a proposition's verdict."""
     if any(type(v) is not int or v < 0 for v in (tp, fp, fn, tn)):
