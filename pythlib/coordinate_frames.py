@@ -91,6 +91,25 @@ def _reconstruction_error(points, restored, max_error):
     return {"max_distance": maximum, "rms_distance": rms, "point_distances": distances}
 
 
+def coordinate_error(points, restored, *, max_error=None):
+    """Measure ordered paired 2D/3D coordinates using the frame error kernel.
+
+    Both inputs must be nonempty, finite and equally shaped. This does not
+    match point IDs or align coordinates; callers establish correspondence.
+    Return max_distance, rms_distance and point_distances in input units.
+    An optional maximum is enforced on the measured Euclidean distance.
+    """
+    max_error = _max_error(max_error)
+    points = _coordinate_rows(points)
+    width = len(points[0])
+    if width not in (2, 3):
+        raise ValueError("expected 2D/3D coordinates")
+    restored = _coordinate_rows(restored, width)
+    if len(points) != len(restored):
+        raise ValueError("coordinate row count mismatch")
+    return _reconstruction_error(points, restored, max_error)
+
+
 def approximate_coordinates(points, *, step, basis="identity", rank=None, origin=None,
                             max_error=None):
     """Return a quantized 2D/3D frame and measured reconstruction error.
