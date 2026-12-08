@@ -1,6 +1,7 @@
 """Scalar and finite-set condition evaluation for observation-driven decisions."""
 import copy
 import itertools
+import json
 import unittest
 from pythlib.conditions import COMPARISON_OPS, ConditionError, compare_condition, compare_conditions
 
@@ -187,6 +188,56 @@ class NamedConditions(unittest.TestCase):
                 compare_condition({"elapsed": [float("nan")]}, condition(op, []))
         self.assertTrue(compare_condition({"elapsed": [True]}, condition("disjoint", [1])))
         self.assertFalse(compare_condition({"elapsed": [True]}, condition("set_equals", [1])))
+
+
+class OrderedConditions(unittest.TestCase):
+    def test_order_and_multiplicity_match_independent_oracle(self):
+        sequences = [seq for length in range(4) for seq in itertools.product(("a", "b"), repeat=length)]
+        for actual, target in itertools.product(sequences, repeat=2):
+            facts = {"observed": list(actual)}
+            rule = condition("sequence_equals", target, "observed")
+            before = copy.deepcopy((facts, rule))
+            with self.subTest(actual=actual, target=target):
+                self.assertIs(compare_condition(facts, rule), actual == target)
+                self.assertEqual((facts, rule), before)
+
+    def test_typed_composite_sequences_round_trip_through_json(self):
+        facts = {"observed": [("home", 1), ("school", True), ("home", 1.0)]}
+        rule = condition("sequence_equals", [["home", 1.0], ["school", True], ["home", 1]], "observed")
+        self.assertTrue(compare_condition(facts, rule))
+        self.assertTrue(compare_condition(json.loads(json.dumps(facts)), rule))
+        rule["value"][1][1] = 1
+        self.assertFalse(compare_condition(facts, rule))
+        self.assertFalse(compare_condition({"elapsed": [["a", "b"]]}, condition("sequence_equals", [["b", "a"]])))
+
+    def test_named_replay_distinguishes_sequence_set_and_missing(self):
+        facts = {"observed": ["🏠", "🏫", "🏠"], "empty": []}
+        rules = {
+            "route": condition("sequence_equals", ["🏠", "🏫", "🏠"], "observed"),
+            "reordered": condition("sequence_equals", ["🏫", "🏠", "🏠"], "observed"),
+            "missing_visit": condition("sequence_equals", ["🏠", "🏫"], "observed"),
+            "same_members": condition("set_equals", ["🏠", "🏫"], "observed"),
+            "unobserved": condition("sequence_equals", [], "missing"),
+            "known_empty": condition("sequence_equals", [], "empty"),
+            "required_visit": condition("sequence_equals", ["🏠"], "empty"),
+        }
+        before = copy.deepcopy((facts, rules))
+        self.assertEqual(compare_conditions(facts, rules), {
+            "route": True, "reordered": False, "missing_visit": False,
+            "same_members": True, "unobserved": None, "known_empty": True, "required_visit": False,
+        })
+        self.assertEqual((facts, rules), before)
+        self.assertIsNone(compare_condition({"elapsed": None}, condition("sequence_equals", ["a"])))
+
+    def test_sequence_rejects_unordered_or_invalid_inputs_before_comparison(self):
+        for value in (None, "ab", {"a": 1}, {"a"}, frozenset({"a"}), iter(["a"]),
+                      1, [None], [float("nan")], [[float("inf")]], [{"a": 1}]):
+            with self.subTest(target=value), self.assertRaises(ConditionError):
+                compare_condition({}, condition("sequence_equals", value))
+        for value in ("ab", {"a": 1}, {"a"}, frozenset({"a"}), iter(["a"]),
+                      1, [None], [float("nan")], [[float("inf")]], [{"a": 1}]):
+            with self.subTest(observed=value), self.assertRaises(ConditionError):
+                compare_condition({"elapsed": value}, condition("sequence_equals", []))
 
 
 if __name__ == "__main__":
