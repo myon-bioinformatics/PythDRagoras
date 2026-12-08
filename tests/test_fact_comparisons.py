@@ -128,6 +128,45 @@ class NamedConditions(unittest.TestCase):
         with self.assertRaises(ConditionError):
             compare_conditions([], {"ok": valid})
 
+    def test_nonvacuous_coverage_is_nonempty_and_has_no_missing_members(self):
+        # U is the independently declared required universe; U \\ O is the
+        # missing complement. Every subset pair has an independent oracle.
+        domain = ("a", "b", "c")
+        subsets = [tuple(v for v, flag in zip(domain, flags) if flag)
+                   for flags in itertools.product((False, True), repeat=len(domain))]
+        for required, observed in itertools.product(subsets, repeat=2):
+            facts = {"observed": list(observed) + list(observed)}
+            rule = condition("covers_nonempty", list(required), "observed")
+            original = copy.deepcopy((facts, rule))
+            oracle = bool(required) and not (set(required) - set(observed))
+            with self.subTest(required=required, observed=observed):
+                self.assertIs(compare_condition(facts, rule), oracle)
+                self.assertEqual((facts, rule), original)
+
+        self.assertTrue(compare_condition({"observed": []},
+                                          condition("contains_all", [], "observed")))
+        self.assertFalse(compare_condition({"observed": []},
+                                           condition("covers_nonempty", [], "observed")))
+        self.assertFalse(compare_condition({},
+                                           condition("covers_nonempty", [], "observed")))
+        self.assertIsNone(compare_condition({},
+                                            condition("covers_nonempty", ["a"], "observed")))
+        self.assertIsNone(compare_condition({"observed": None},
+                                            condition("covers_nonempty", ["a"], "observed")))
+        self.assertEqual(compare_conditions({"observed": []}, {
+            "required_coverage": condition("covers_nonempty", ["a"], "observed"),
+            "empty_universe": condition("covers_nonempty", [], "observed"),
+            "old_vacuity": condition("contains_all", [], "observed"),
+        }), {"required_coverage": False, "empty_universe": False, "old_vacuity": True})
+        self.assertTrue(compare_condition({"observed": ["a", "extra"]},
+                                          condition("covers_nonempty", ["a"], "observed")))
+        self.assertFalse(compare_condition({"observed": ["a", "extra"]},
+                                           condition("set_equals", ["a"], "observed")))
+        for invalid in (["a", None], [float("nan")], {"a": 1}, "a"):
+            with self.subTest(invalid=invalid), self.assertRaises(ConditionError):
+                compare_condition({"observed": invalid},
+                                  condition("covers_nonempty", [], "observed"))
+
     def test_new_set_conditions_match_independent_oracles(self):
         subsets = [tuple(v for v, included in zip((1, 2, 3), flags) if included)
                    for flags in itertools.product((False, True), repeat=3)]
