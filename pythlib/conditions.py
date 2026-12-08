@@ -13,6 +13,7 @@ COMPARISON_OPS = {"<": operator.lt, "<=": operator.le, ">": operator.gt,
                   ">=": operator.ge, "==": operator.eq, "!=": operator.ne}
 SET_OPS = {"intersects": lambda actual, target: not actual.isdisjoint(target),
            "contains_all": set.issuperset,
+           "covers_nonempty": lambda actual, target: bool(target) and not target.difference(actual),
            "disjoint": set.isdisjoint, "set_equals": operator.eq}
 
 
@@ -50,8 +51,11 @@ def compare_condition(facts, condition):
     ordered composite IDs (nested lists/tuples). Booleans and numbers are
     distinct. 'intersects' requires a common member; 'contains_all' requires
     every target member in the observation, including a vacuous empty target.
-    'disjoint' requires no common member; 'set_equals' requires equal sets.
-    The caller must establish evidence validity and nonempty required sets.
+    'covers_nonempty' is true iff the required set is nonempty and its
+    complement relative to the observed set is empty. An empty required set
+    is false even if observation is unknown; invalid observed values still
+    raise. 'disjoint' requires no common member; 'set_equals' requires equal
+    sets. The caller must establish evidence authenticity and scope.
     This evaluates a predicate, not acquisition or a scientific proof.
     """
     if not isinstance(facts, dict):
@@ -67,7 +71,7 @@ def compare_condition(facts, condition):
         required = _finite_set(target)
         actual = facts.get(col)
         if actual is None:
-            return None
+            return False if op == 'covers_nonempty' and not required else None
         return SET_OPS[op](_finite_set(actual), required)
 
     expected = _kind(target)
