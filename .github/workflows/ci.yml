@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version: '26.15.0'
       - name: Replace Aoi pythdragoras/ with this repository's tree
         run: python -S scripts/ci_checks.py overlay-aoi --aoi .test-deps/aoi
       - run: python -m compileall -q -x '\.test-deps' .
@@ -133,7 +133,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26"
+          node-version: "26.15.0"
       - name: Reject independently reimplemented grid kernels
         run: python -S .parent-driver/scripts/implementation_scan.py --contract .parent-driver/docs/implementation-ownership.json --checkout myon-bioinformatics/PythDRagoras=.
       - name: Verify vendor lock
@@ -169,5 +169,5 @@ jobs:
     permissions:
       contents: write
     with:
-      node-version: "26"
+      node-version: "26.15.0"
       check: python3 -S scripts/ci_checks.py follow-main-check

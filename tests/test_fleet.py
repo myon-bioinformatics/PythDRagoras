@@ -89,7 +89,7 @@ def test_vendor_dispatch_verifies_lock_on_resolved_parent_main():
     job = fleet.workflow_job(ROOT, "vendor-dispatch", node_floor=26,
                              setup="astral-sh/setup-uv@", inputs=('python-version: "3.15"', "activate-environment: true"))
     assert "actions/setup-node@" in job
-    assert 'node-version: "26"' in job
+    assert 'node-version: "26.15.0"' in job
     assert 'python -S vendor/gh_identity.py repo-identity myon-bioinformatics/myon-bioinformatics --expected-id 638801160 --expected-branch main --head-only --github-output "$GITHUB_OUTPUT"' in job
     assert 'python .parent-driver/pilot/vendor_dispatch.py --manifest vendor.lock.json --verify-ci-lock "${{ steps.parent.outputs.sha }}"' in job
     assert "--record" not in job
@@ -101,7 +101,7 @@ def test_ci_requires_node_for_node_entry_parity():
     job = fleet.workflow_job(ROOT, "test", node_floor=26, setup="astral-sh/setup-uv@",
                              inputs=('python-version: "${{ matrix.python == \'3.x\' && \'3\' || matrix.python }}"', "activate-environment: true"))
     assert "actions/setup-node@" in job
-    assert "node-version: '26'" in job
+    assert "node-version: '26.15.0'" in job
     assert "Require supported Node in parity CI" not in job
     assert "enforce-rfp: true" in fleet.workflow_job(ROOT, "actionlint")
 
