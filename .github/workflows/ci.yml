@@ -8,6 +8,7 @@ on:
   schedule:
     # Aoi main の入力・成果物を使った現行実装の回帰を毎日検査する。
     - cron: "30 7 * * *"
+    - cron: "30 0-6,8-23 * * *"  # 📜 hourly: follow main only when the parent's AGENTS.md template moved
 permissions:
   contents: read
 concurrency:
@@ -36,14 +37,13 @@ jobs:
         run: uv run --no-project --managed-python --python 3.12 -- python -B -S -m unittest discover -s tests -p test_locale_propositions.py -v
 
   changes:
+    if: github.event.schedule != '30 0-6,8-23 * * *'
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-change-detection.yml@main
 
   test:
-    if: >-
-      needs.changes.outputs.product_changed == 'true' ||
-      github.event_name == 'schedule'
+    if: ${{ (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule') && github.event.schedule != '30 0-6,8-23 * * *' }}
     needs: changes
     name: pytest (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
@@ -99,6 +99,7 @@ jobs:
   # Parent main is resolved at runtime. Reusable workflow pins stay on the rollout commit.
   # Verify mode checks recorded digests. Skip rows are reported by the driver and do not fail the job.
   vendor-dispatch:
+    if: github.event.schedule != '30 0-6,8-23 * * *'
     env:
       UV_PYTHON_PREFERENCE: only-managed
     name: Vendor dispatch
@@ -143,7 +144,7 @@ jobs:
 
   failure-identity:
     needs: [changes, test, vendor-dispatch, actionlint, python-result-parity, follow-main]
-    if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule' || contains(needs.*.result, 'failure')) }}
+    if: ${{ !cancelled() && ((needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule') && github.event.schedule != '30 0-6,8-23 * * *' || contains(needs.*.result, 'failure')) }}
     permissions:
       contents: read
       actions: read
@@ -171,5 +172,6 @@ jobs:
     permissions:
       contents: write
     with:
+      agents-check-cron: "30 0-6,8-23 * * *"
       node-version: "26.15.0"
       check: python3 -S scripts/ci_checks.py follow-main-check
