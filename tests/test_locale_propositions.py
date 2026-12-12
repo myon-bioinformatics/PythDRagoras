@@ -71,6 +71,32 @@ class LocalePropositionsTests(unittest.TestCase):
         self.assertEqual(report["verdict"], "Supported")
         self.assertEqual(report["steps_run"], 2)
 
+    def test_cached_receipt_skips_execution_while_preserving_verdict(self) -> None:
+        cache: dict[str, list] = {}
+        calls: list[str] = []
+
+        def run_browser(prop):
+            calls.append(prop["target_id"])
+            return []
+
+        targets = [{"id": "world-en", "kind": "browser", "action": "select_lang:en", "digest": "a" * 64}]
+        first = evaluate_locale_propositions(
+            targets,
+            run_browser=run_browser,
+            lookup_cached=lambda p: cache.get(p["digest"]),
+            store_cached=lambda p, f: cache.__setitem__(p["digest"], f),
+        )
+        second = evaluate_locale_propositions(
+            targets,
+            run_browser=run_browser,
+            lookup_cached=lambda p: cache.get(p["digest"]),
+        )
+        self.assertEqual(first["steps_run"], 1)
+        self.assertEqual(second["steps_run"], 0)
+        self.assertEqual(second["verdict"], "Supported")
+        self.assertTrue(second["propositions"][0]["cached"])
+        self.assertEqual(calls, ["world-en"])
+
 
 if __name__ == "__main__":
     unittest.main()

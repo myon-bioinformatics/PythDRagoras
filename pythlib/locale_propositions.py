@@ -48,6 +48,7 @@ def generate_locale_propositions(
             "kind": kind,
             "locator": locator,
             "target_lang": target_lang,
+            "digest": raw.get("digest"),
             "strength": "always",
             "statement": f"{tid} ({kind}:{locator}) has 0 non-{target_lang} leaks",
         }
@@ -65,6 +66,8 @@ def evaluate_locale_propositions(
     *,
     run_static: Callable[[dict[str, Any]], Sequence[Any]] | None = None,
     run_browser: Callable[[dict[str, Any]], Sequence[Any]] | None = None,
+    lookup_cached: Callable[[dict[str, Any]], Sequence[Any] | None] | None = None,
+    store_cached: Callable[[dict[str, Any]], Sequence[Any]] | None = None,
     target_lang: str = "en",
     stop_on_failure: bool = True,
 ) -> dict[str, Any]:
@@ -76,18 +79,29 @@ def evaluate_locale_propositions(
 
     for prop in propositions:
         if halted:
-            results.append({**prop, "verdict": None, "findings": None, "skipped": True})
+            results.append({**prop, "verdict": None, "findings": None, "skipped": True, "cached": False})
+            continue
+
+        cached_findings = lookup_cached(prop) if lookup_cached is not None else None
+        if cached_findings is not None:
+            findings = list(cached_findings)
+            passed = len(findings) == 0
+            results.append({**prop, "verdict": passed, "findings": findings, "skipped": False, "cached": True})
+            if not passed and stop_on_failure:
+                halted = True
             continue
 
         runner = run_static if prop["kind"] == "static" else run_browser
         if runner is None:
-            results.append({**prop, "verdict": None, "findings": None, "skipped": True})
+            results.append({**prop, "verdict": None, "findings": None, "skipped": True, "cached": False})
             continue
 
         findings = list(runner(prop))
         steps_run += 1
+        if store_cached is not None:
+            store_cached(prop, findings)
         passed = len(findings) == 0
-        results.append({**prop, "verdict": passed, "findings": findings, "skipped": False})
+        results.append({**prop, "verdict": passed, "findings": findings, "skipped": False, "cached": False})
         if not passed and stop_on_failure:
             halted = True
 
