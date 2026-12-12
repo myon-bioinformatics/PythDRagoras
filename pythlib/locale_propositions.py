@@ -8,6 +8,7 @@ the first universal counterexample, and three-valued verdicts (True / False / No
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -66,12 +67,31 @@ def evaluate_locale_propositions(
     *,
     run_static: Callable[[dict[str, Any]], Sequence[Any]] | None = None,
     run_browser: Callable[[dict[str, Any]], Sequence[Any]] | None = None,
+    cache: Any = None,
     lookup_cached: Callable[[dict[str, Any]], Sequence[Any] | None] | None = None,
     store_cached: Callable[[dict[str, Any]], Sequence[Any]] | None = None,
     target_lang: str = "en",
     stop_on_failure: bool = True,
 ) -> dict[str, Any]:
     """Evaluate generated locale propositions in minimum steps with three-valued verdicts."""
+    if cache is not None and (lookup_cached is not None or store_cached is not None):
+        raise ValueError("pass either cache or lookup_cached/store_cached, not both")
+
+    if cache is not None:
+        def _cache_lookup(prop: dict[str, Any]) -> Sequence[Any] | None:
+            key = prop.get("digest")
+            if isinstance(key, str) and key in cache:
+                return json.loads(bytes(cache[key]).decode("utf-8"))
+            return None
+
+        def _cache_store(prop: dict[str, Any], found: Sequence[Any]) -> None:
+            key = prop.get("digest")
+            if isinstance(key, str):
+                cache[key] = json.dumps(list(found), ensure_ascii=False).encode("utf-8")
+
+        lookup_cached = _cache_lookup
+        store_cached = _cache_store
+
     propositions = generate_locale_propositions(targets, target_lang=target_lang)
     results: list[dict[str, Any]] = []
     halted = False

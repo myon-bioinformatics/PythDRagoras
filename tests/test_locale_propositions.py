@@ -97,6 +97,27 @@ class LocalePropositionsTests(unittest.TestCase):
         self.assertTrue(second["propositions"][0]["cached"])
         self.assertEqual(calls, ["world-en"])
 
+    def test_binary_cache_interface_shortcut(self) -> None:
+        cache: dict[str, bytes] = {}
+        calls: list[str] = []
+        targets = [{"id": "home-en", "kind": "static", "route": "/en/", "digest": "b" * 64}]
+
+        first = evaluate_locale_propositions(
+            targets,
+            run_static=lambda p: (calls.append(p["target_id"]), [])[1],
+            cache=cache,
+        )
+        second = evaluate_locale_propositions(
+            targets,
+            run_static=lambda p: (calls.append(p["target_id"]), [])[1],
+            cache=cache,
+        )
+        self.assertEqual(first["steps_run"], 1)
+        self.assertEqual(second["steps_run"], 0)
+        self.assertEqual(calls, ["home-en"])
+        with self.assertRaises(ValueError):
+            evaluate_locale_propositions(targets, cache=cache, lookup_cached=lambda _p: None)
+
 
 if __name__ == "__main__":
     unittest.main()
