@@ -7,6 +7,7 @@ Node entries through the vendored py_launch.cjs, launcher contract.
 Node entry: `node vendor/py_launch.cjs --env-var <TOOL>_PYTHON -- pythlib/<tool>.py ARGS` (no per-tool wrapper).
 """
 from __future__ import annotations
+import subprocess
 import sys
 import unittest
 from types import SimpleNamespace
@@ -110,7 +111,7 @@ def test_ci_requires_node_for_node_entry_parity():
     assert "enforce-rfp: true" in fleet.workflow_job(ROOT, "actionlint")
 
 
-# ==== Node entry: parity with each tool's .py, and the launcher contract under each tool's <TOOL>_PYTHON
+# ==== Node entry: per-tool parity and interpreter selection; shared launcher contract once
 
 @every_tool
 def test_no_per_tool_wrapper_and_readme_documents_the_direct_command(tool):
@@ -132,10 +133,27 @@ def test_node_matches_python(tool, args, expected_rc):
 
 
 @needs_node
+def test_vendored_launcher_keeps_its_contract():
+    """One full contract for the same vendored launcher bytes."""
+    fleet.launcher_contract(ROOT)
+
+
+@needs_node
 @every_tool
-def test_vendored_launcher_keeps_its_contract(tool):
-    """Missing interpreter, passthrough under -S, hostile sitecustomize x resolvePython/run/main, both signal orders."""
-    fleet.launcher_contract(ROOT, _env_var(tool))
+@pytest.mark.parametrize("error_format", ["text", "json"])
+def test_explicit_tool_interpreter_does_not_fall_back(tool, error_format, monkeypatch, tmp_path):
+    monkeypatch.setenv("PYTHON", sys.executable)
+    monkeypatch.setenv(_env_var(tool), str(tmp_path / "no-such-python"))
+    monkeypatch.setenv("PY_LAUNCH_ERROR_FORMAT", error_format)
+    result = subprocess.run(
+        [NODE, str(ROOT / "vendor/py_launch.cjs"), "--env-var", _env_var(tool), "--", str(ROOT / SCRIPTS[tool]), "--help"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert (result.returncode, result.stdout) == (2, ""), result
+    if error_format == "json":
+        error = json.loads(result.stderr)
+        assert (error["ok"], error["code"], error["exit_code"]) == (False, "ENOINTERPRETER", 2)
+        assert result.stderr.count("\n") == 1 and "Python 3.12+" in error["hint"]
 
 
 # 🧰 Scripts: 📝 each one describes itself and ⌨️ one that reads sys.argv declares its arguments (argparse /
