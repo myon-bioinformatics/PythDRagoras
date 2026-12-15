@@ -205,13 +205,16 @@ jobs:
       commit-sha: ${{ github.event_name == 'schedule' && needs.follow-main.outputs.result-commit-sha || (github.event_name != 'schedule' && (github.event.pull_request.head.sha || github.sha)) || '' }}
 
   actionlint:
-    needs: changes
-    if: needs.changes.outputs.workflow_changed == 'true'
+    needs: [changes, follow-main]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && ((github.event_name != 'schedule' && needs.changes.outputs.workflow_changed == 'true') || (github.event.schedule == '30 7 * * *' && needs.follow-main.result == 'success')) }}
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
     with:
       enforce-rfp: true
+      require-synchronized-checkout: ${{ github.event_name == 'schedule' }}
+      checkout-commit-sha: ${{ github.event_name == 'schedule' && needs.follow-main.outputs.result-commit-sha || '' }}
+      checkout-tree-sha: ${{ github.event_name == 'schedule' && needs.follow-main.outputs.result-tree-sha || '' }}
 
   # 🔁 own sources follow main: on schedule / manual run, take main of own repositories and push to main
   follow-main:
