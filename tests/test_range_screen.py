@@ -87,3 +87,50 @@ def test_nonfinite_or_wrong_type(bad):
 def test_invalid_rule(rules):
     with pytest.raises(DataError):
         range_screen([1], rules, unit="degC")
+
+def test_anchor_enclosures_skip_only_candidates_that_cannot_match():
+    # At t=2 these families bound the measured position, without evaluating
+    # the rest of the trajectory. An uncertain family must still be evaluated.
+    candidates = [
+        {"lower": 1, "upper": 2}, {"lower": 2, "upper": 3},
+        {"lower": 3, "upper": 3}, {"lower": 3, "lower_closed": False}, {},
+    ]
+    goals = [rule("t=2", unit="m", lower=3, upper=3, requires={"time_s": "2"})]
+    screened = range_screen(candidates, goals, unit="m", facts={"time_s": "2"})
+    assert [row["status"] for row in screened["candidates"]] == [
+        "rejected", "not_excluded", "not_excluded", "rejected", "undetermined"]
+    # Brute-force oracle on defined positions at t=2. In particular the
+    # unknown candidate really matches, so treating it as rejected is wrong.
+    evaluated = []
+    def evaluate(index):
+        evaluated.append(index)
+        return [2, 3, 3, 4, 3][index] == 3
+    def run(indices):
+        return [i for i in indices if evaluate(i)]
+    assert run(range(5)) == [1, 2, 4] and len(evaluated) == 5
+    evaluated.clear()
+    assert run(i for i, row in enumerate(screened["candidates"])
+               if row["status"] != "rejected") == [1, 2, 4]
+    assert evaluated == [1, 2, 4]
+    assert all(row["status"] == "undetermined" for row in
+               range_screen(candidates, goals, unit="m")["candidates"])
+
+
+def test_interval_references_conflict_and_touching_endpoints():
+    candidates = [{"lower": 5, "upper": 6}, {"lower": 5, "lower_closed": False}, {}]
+    typical = [rule("reference", kind="typical", upper=5)]
+    assert [row["status"] for row in range_screen(candidates, typical, unit="degC")["candidates"]] == [
+        "not_excluded", "outside_reference", "undetermined"]
+    hard = [rule("min", lower=5), rule("max", upper=5, upper_closed=False)]
+    assert all(row["status"] == "conflict" for row in
+               range_screen(candidates, hard, unit="degC")["candidates"])
+
+
+@pytest.mark.parametrize("candidate", [
+    {"upper": math.inf}, {"lower": 2, "upper": 1},
+    {"lower": 1, "upper": 1, "upper_closed": False},
+    {"upper_closed": 0}, {"unit": "m"},
+])
+def test_invalid_candidate_ranges_fail_closed(candidate):
+    with pytest.raises(DataError):
+        range_screen([candidate], [], unit="m")

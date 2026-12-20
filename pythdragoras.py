@@ -136,7 +136,7 @@ def _range_number(value):
 
 
 def range_screen(candidates, rules, *, unit: str, facts=None) -> dict:
-    """Screen scalar candidates without calculating the target itself.
+    """Screen scalar candidates or certified candidate ranges, without evaluating the target.
 
     Rules are records with id, unit, kind ('hard' or 'typical'), source,
     optional lower/upper (None is unbounded), lower_closed/upper_closed
@@ -144,6 +144,9 @@ def range_screen(candidates, rules, *, unit: str, facts=None) -> dict:
     Only applicable hard rules can reject; typical rules flag candidates.
     Missing assumptions and unit mismatches are reported, never guessed.
     Comparisons are of supplied numbers, with no conversion or rounding.
+    A candidate mapping uses lower/upper and optional lower_closed/upper_closed
+    with the same endpoint semantics. Omit both bounds when unknown. Keep a
+    candidate unless its enclosure is disjoint from the allowed range.
     """
     def nonempty(value):
         return isinstance(value, str) and bool(value.strip())
@@ -157,7 +160,6 @@ def range_screen(candidates, rules, *, unit: str, facts=None) -> dict:
         raise DataError("range screening needs a unit and string-valued facts")
     if not isinstance(candidates, (tuple, list)) or not isinstance(rules, (tuple, list)):
         raise DataError("candidates and rules must be sequences")
-    values = [_range_number(value) for value in candidates]
     active, skipped, seen = [], [], set()
     for rule in rules:
         if not isinstance(rule, dict) or set(rule) - {
@@ -204,18 +206,37 @@ def range_screen(candidates, rules, *, unit: str, facts=None) -> dict:
     conflict = lower is not None and upper is not None and (
         lower > upper or lower == upper and not (lc and uc))
 
-    def outside(value, rule):
-        lo, hi = rule["lower"], rule["upper"]
-        return ((lo is not None and (value < lo or value == lo and not rule["lower_closed"]))
-                or (hi is not None and (value > hi or value == hi and not rule["upper_closed"])))
+    def outside(bounds, rule):
+        lo, hi, closed_lo, closed_hi = bounds
+        rule_lo, rule_hi = rule["lower"], rule["upper"]
+        return ((hi is not None and rule_lo is not None and
+                 (hi < rule_lo or hi == rule_lo and not (closed_hi and rule["lower_closed"])))
+                or (lo is not None and rule_hi is not None and
+                    (lo > rule_hi or lo == rule_hi and not (closed_lo and rule["upper_closed"]))))
 
     rows = []
-    for value in values:
-        violated = [r["id"] for r in hard if outside(value, r)]
-        atypical = [r["id"] for r in typical if outside(value, r)]
+    for value in candidates:
+        if isinstance(value, dict):
+            if set(value) - {"lower", "upper", "lower_closed", "upper_closed"}:
+                raise DataError("invalid candidate range fields")
+            lo, hi = (None if value.get(key) is None else _range_number(value[key])
+                      for key in ("lower", "upper"))
+            closed_lo, closed_hi = value.get("lower_closed", True), value.get("upper_closed", True)
+            if type(closed_lo) is not bool or type(closed_hi) is not bool:
+                raise DataError("invalid candidate range endpoints")
+            if lo is not None and hi is not None and (lo > hi or lo == hi and not (closed_lo and closed_hi)):
+                raise DataError("empty candidate range")
+            bounds = lo, hi, closed_lo, closed_hi
+            value = {"lower": lo, "upper": hi, "lower_closed": closed_lo, "upper_closed": closed_hi}
+        else:
+            point = _range_number(value)
+            bounds = point, point, True, True
+        violated = [r["id"] for r in hard if outside(bounds, r)]
+        atypical = [r["id"] for r in typical if outside(bounds, r)]
         # Inconsistent premises cannot justify a candidate verdict.
         status = ("conflict" if conflict else "rejected" if violated else
-                  "outside_reference" if atypical else "not_excluded" if active else "undetermined")
+                  "outside_reference" if atypical else
+                  "not_excluded" if active and bounds[:2] != (None, None) else "undetermined")
         rows.append({"value": value, "status": status,
                      "violated_hard": violated, "outside_typical": atypical})
     return {"unit": unit, "facts": dict(facts), "active": active, "skipped": skipped,

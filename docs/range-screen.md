@@ -36,3 +36,31 @@ phase model. Equipment labels (home, lab, factory) alone do not imply hard tempe
 The engine does not infer facts or convert units. It retains each supplied source and reports
 skipped rules. Endpoint openness is explicit. No subject-specific values are built into the
 engine, and there is no new dependency or compatibility layer.
+
+## Use a known coordinate before evaluating a trajectory
+
+Supply a certified enclosure of each candidate's predicted value at the same
+coordinate and in the same units. For a measured coordinate, use a validated
+observation interval rather than an exact point when measurement is uncertain.
+
+```python
+candidate_bounds = [
+    {"lower": 1, "upper": 2},  # cannot meet the anchor
+    {"lower": 2, "upper": 3},  # touches it: keep
+    {},                      # no known bounds: keep
+]
+anchor = [{"id": "position-at-2s", "unit": "m", "kind": "hard",
+           "lower": 3, "upper": 3, "requires": {"time_s": "2"},
+           "source": "exact anchor (2 s, 3 m) in the example"}]
+report = range_screen(candidate_bounds, anchor, unit="m", facts={"time_s": "2"})
+remaining = [i for i, row in enumerate(report["candidates"])
+             if row["status"] != "rejected"]
+assert remaining == [1, 2]
+```
+
+An enclosure is supplied by the caller; this does not fit a curve, compute
+bounds, infer missing properties or certify floating-point rounding. Use
+outward bounds when numerical estimates may be inexact. Typical rules cannot
+discard a candidate. Candidate rows retain input order and record their
+enclosure in `value`; the scalar report and its existing point chart are
+unchanged. This is not yet a chart for candidate intervals.
