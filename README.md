@@ -181,6 +181,8 @@ Main functions in `pythlib/season.py` and others:
 
 ## Tests
 
+[Historical performance evidence: Cache the set-expression token boundary](#cache-the-set-expression-token-boundary).
+
 [Formal rule checks](docs/formal-verification.md) prove satisfiability and the
 soundness of implication/exclusivity for the bitmask rule fragment. Independent
 set-based tests connect those statements to the actual Python implementation.
@@ -538,3 +540,47 @@ PYTHONPATH=../ascii_artist python -S -c 'import json, pathlib; from ascii_artist
 The existing survey verification workflow selects the provider revision and
 keeps the SVG outputs together with the comparison JSON and raw benchmark
 records. No separate drawing implementation or new workflow is needed.
+
+## Cache the set-expression token boundary
+
+`sets.tokens` computes the length after stripping trailing whitespace once per
+call instead of once per token. Token values, whitespace handling and invalid
+suffix diagnostics remain unchanged. No dependency, public API or CI changes.
+
+Validation (in an Aoi checkout whose `pythdragoras/` is this tree; see the README): `uv run pytest -xq -c pyproject.toml pythdragoras/tests/test_sets.py pythdragoras/tests/test_set_token_boundary.py`
+passed 16 tests on Linux/CPython 3.14.9. Added cases cover Unicode/trailing
+whitespace, empty strings, 20,001 tokens and invalid suffix diagnostics.
+The token-boundary cases now live in `tests/test_sets.py` (`TokenBoundaryTests`); the file above was merged into it.
+
+`python -S -m scripts.benchmark_set_tokens` compares tokenizer functions extracted
+with AST from the pinned baseline and current source, using identical regex and
+exception namespaces. It deliberately excludes Polars import, parsing, evaluation,
+and report generation. Nine alternating samples; CPython 3.12.14/Linux.
+
+| Synthetic repeated terms | Baseline median | Current median |
+| --- | ---: | ---: |
+| 10 | 4,797 ns | 4,126 ns |
+| 10,000 | 20,969,582 ns | 4,117,720 ns |
+
+The long-input reduction is about 80%. The original raw samples are in the TOON block below. Equality is checked explicitly, including under
+optimized Python. These are isolated synthetic timings; no build-time, package
+size or end-to-end speedup is claimed. Historical baseline availability is
+required only for the manual benchmark, not the regression tests.
+
+~~~toon performance-evidence
+baseline: 9fb998c6db1be112cacda5d5963b9b751fd3c4e4
+python: 3.12.14
+platform: Linux-6.18.57-x86_64-with-glibc2.39
+repetitions: 9
+results[2]:
+  - terms: 10
+    before_ns[9]: 5799,5068,4858,4657,4838,4797,4757,4657,4627
+    after_ns[9]: 5679,4427,4056,4127,4136,4106,3956,4126,3835
+    median_before_ns: 4797
+    median_after_ns: 4126
+  - terms: 10000
+    before_ns[9]: 19494721,19236382,20033432,21736586,19266277,24218848,20969582,21545493,24239494
+    after_ns[9]: 3976156,3964759,4117720,3846701,4575568,4244490,3645739,5929087,5827253
+    median_before_ns: 20969582
+    median_after_ns: 4117720
+~~~
