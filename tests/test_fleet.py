@@ -352,3 +352,20 @@ def test_historical_set_token_measurement_receipt_is_frozen():
         "b68e6e77d5a0a8d2ef4dcc09d2a27b68a97cb430f16472b1c6dd8ea77d653e39"
     )
 
+
+def test_historical_nano_audit_receipt_is_frozen():
+    """Preserve the six historical test runs and their ordered phase evidence."""
+    import hashlib
+
+    assert not (ROOT / "docs/evidence/nano-audit-tests.json").exists()
+    doc = (ROOT / "docs/nano-audit-tests.md").read_text(encoding="utf-8")
+    marker = "## Historical measurement receipt\n"
+    assert doc.count(marker) == 1
+    assert "[Historical measurement receipt](#historical-measurement-receipt)" in doc
+    _, _, rest = doc.partition(marker)
+    _, opening, rest = rest.partition("\n~~~toon\n")
+    evidence, closing, _ = rest.partition("\n~~~\n")
+    assert opening and closing
+    assert hashlib.sha256(evidence.encode("utf-8")).hexdigest() == (
+        "c716b1059e030fb808be69a3b806977fe5f4eb643ab0a5a9f0024e0f61b33acc"
+    )
