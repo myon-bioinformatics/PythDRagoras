@@ -551,6 +551,7 @@ Validation (in an Aoi checkout whose `pythdragoras/` is this tree; see the READM
 passed 16 tests on Linux/CPython 3.14.9. Added cases cover Unicode/trailing
 whitespace, empty strings, 20,001 tokens and invalid suffix diagnostics.
 The token-boundary cases now live in `tests/test_sets.py` (`TokenBoundaryTests`); the file above was merged into it.
+To run the current regression, use `uv run pytest -xq -c pyproject.toml pythdragoras/tests/test_sets.py` from Aoi.
 
 `python -S -m scripts.benchmark_set_tokens` compares tokenizer functions extracted
 with AST from the pinned baseline and current source, using identical regex and
@@ -562,7 +563,7 @@ and report generation. Nine alternating samples; CPython 3.12.14/Linux.
 | 10 | 4,797 ns | 4,126 ns |
 | 10,000 | 20,969,582 ns | 4,117,720 ns |
 
-The long-input reduction is about 80%. The original raw samples are in the TOON block below. Equality is checked explicitly, including under
+The long-input reduction is about 80%. The [original JSON receipt](https://github.com/myon-bioinformatics/PythDRagoras/blob/2ff7d81ff79b4b5a4c799cf1a17e43b044f1955e/docs/set-token-measurement.json) is preserved in the TOON block below; the existing fleet tests freeze the full receipt by SHA-256. Equality is checked explicitly, including under
 optimized Python. These are isolated synthetic timings; no build-time, package
 size or end-to-end speedup is claimed. Historical baseline availability is
 required only for the manual benchmark, not the regression tests.

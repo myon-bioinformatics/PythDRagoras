@@ -334,3 +334,21 @@ def test_scheduled_suite_checks_the_published_commit_and_tree():
     assert "require-synchronized-checkout: ${{ github.event_name == 'schedule' }}" in lint
     for kind in ("commit", "tree"):
         assert f"checkout-{kind}-sha: ${{{{ github.event_name == 'schedule' && needs.follow-main.outputs.result-{kind}-sha || '' }}}}" in lint
+
+
+def test_historical_set_token_measurement_receipt_is_frozen():
+    """Preserve #160's complete historic evidence, independent of current timings."""
+    import hashlib
+
+    assert not (ROOT / "docs/set-token-boundary.md").exists()
+    assert not (ROOT / "docs/set-token-measurement.json").exists()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    marker = "~~~toon performance-evidence\n"
+    assert readme.count(marker) == 1
+    _, _, rest = readme.partition(marker)
+    evidence, closing, _ = rest.partition("\n~~~\n")
+    assert closing
+    assert hashlib.sha256(evidence.encode("utf-8")).hexdigest() == (
+        "b68e6e77d5a0a8d2ef4dcc09d2a27b68a97cb430f16472b1c6dd8ea77d653e39"
+    )
+
