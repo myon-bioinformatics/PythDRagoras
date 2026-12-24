@@ -61,6 +61,10 @@ def test_vendor_lock_matches_checked_in_bytes_and_accepted_commits():
         "AGENTS.md": (fleet.PARENT, "templates/agents/PythDRagoras.md"),
         "vendor/gh_identity.py": ("myon-bioinformatics/gh_identity", "gh_identity.py"),
         "vendor/gh_identity-LICENSE": ("myon-bioinformatics/gh_identity", "LICENSE"),
+        "vendor/json_structure.py": ("myon-bioinformatics/Ironmate", "ironlib/json_structure.py"),  # 📜 TOON propositions
+        "vendor/Ironmate-LICENSE": ("myon-bioinformatics/Ironmate", "LICENSE"),
+        **{f"vendor/toon_format/{name}": ("toon-format/toon-python", "LICENSE" if name == "LICENSE" else f"src/toon_format/{name}")
+           for name in ("__init__.py", "_api.py", "_decoder.py", "_encoder.py", "_errors.py", "_text.py", "LICENSE")},
         "pythlib/_saka_metrics.py": ("myon-bioinformatics/SakAnalytics", "sakalib/metrics.py"),
         "pythlib/_sakanalytics_LICENSE.txt": ("myon-bioinformatics/SakAnalytics", "LICENSE"),
     }

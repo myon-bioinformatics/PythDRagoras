@@ -35,6 +35,8 @@ KNOWN_EXCEPTIONS = {
     ("tests/test_c001_exploratory_candidates.py", "path:scripts/check_c001_exploratory_candidates.py"),
     # このリポジトリ自身の scripts/ci_checks.py（CI ワークフロー契約と verify-3way-survey の遅延 ascii_artist 利用）
     ("scripts/ci_checks.py", "import:ascii_artist"),
+    # 📜 Ironmate の json_structure をそのまま置いた写し（TOON の命題ファイル）。ironlib を読むのは Ironmate 自身の CLI の経路だけ
+    ("vendor/json_structure.py", "import:ironlib"),
 }
 
 

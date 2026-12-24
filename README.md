@@ -313,6 +313,8 @@ uv run python pythdragoras/pythlib/season.py --season cycles/c001-chunichi/outpu
   --outdir cycles/c001-chunichi/outputs
 ```
 
+📜 `--propositions` also takes a TOON file (`*.toon`, read by Ironmate's `parse_toon` from `vendor/json_structure.py`): the same `proposition` table with the same fields and checks, hashed as its exact bytes. TOON has no comments, so registration notes are fields (a top-level `registration` object, `note` per proposition). Existing TOML files are read as before. The format and a sample are in Aoi's [docs/propositions.md](https://github.com/myon-bioinformatics/Aoi/blob/main/docs/propositions.md#writing-propositions-in-toon).
+
 ## Incremental search starting from seasons (pythlib/season_sensitivity.py)
 
 First vary the annual-stat metrics, weights, and boundaries, and examine changes and stability.

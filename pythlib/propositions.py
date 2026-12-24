@@ -1,6 +1,6 @@
 """命題・判例・異議あり。仕様は docs/propositions.md（ここと食い違ったら docs が正しい）。
 
-  load()      : 命題ファイル（TOML）を読み、検証する。ファイルの SHA-256 を返す（事前登録の証拠）
+  load()      : 命題ファイル（TOML、または .toon の TOON）を読み、検証する。ファイルの SHA-256 を返す（事前登録の証拠）
   evaluate()  : 1つの命題を、元の命題・対偶・逆・裏の4つの形で判定する
   render()    : 「異議あり」形式の Markdown
   check_claims(): 外部の主張（記事・レポート・他のAI）を、パイプラインで再現できるか確かめる
@@ -177,12 +177,14 @@ def attach_seed_evaluation(results: list[dict], evidence: dict) -> None:
 # ---------- 読み込み ----------
 
 def load(path: Path) -> tuple[list[dict], str]:
-    return load_bytes(Path(path).read_bytes())
+    """📜 ``*.toon`` is read as TOON, anything else as TOML (the existing originals stay TOML)."""
+    path = Path(path)
+    return load_bytes(path.read_bytes(), toon=path.suffix == ".toon")
 
 
-def load_bytes(raw: bytes) -> tuple[list[dict], str]:
-    """Validate and hash the exact TOML bytes, including in-memory combined sources."""
-    props = tomllib.loads(raw.decode("utf-8")).get("proposition", [])
+def load_bytes(raw: bytes, *, toon: bool = False) -> tuple[list[dict], str]:
+    """Validate and hash the exact TOML (or, with ``toon``, TOON) bytes, including in-memory combined sources."""
+    props = (_toon_document(raw) if toon else tomllib.loads(raw.decode("utf-8"))).get("proposition", [])
     ids = [p.get("id") for p in props]
     if len(set(ids)) != len(ids) or not all(ids):
         raise PropositionError(f"id は必須で一意: {ids}")
@@ -201,6 +203,28 @@ def load_bytes(raw: bytes) -> tuple[list[dict], str]:
         by_signature.setdefault(ident["signature"], p["id"])
         seen.add(p["id"])
     return props, hashlib.sha256(raw).hexdigest()
+
+
+def _toon_document(raw: bytes) -> dict:
+    """📜 A TOON proposition file, read by Ironmate's ``parse_toon`` (vendor/json_structure.py and its pinned codec).
+
+    Same shape as TOML: a ``proposition`` table of the same fields. TOON has no comments, so what a TOML file keeps
+    in ``#`` lines (when it was written, what had been seen) is written as fields: a top-level ``registration``
+    object, and ``note`` on each proposition. Those fields are not part of any fingerprint, as comments were not.
+    Numbers are read as written: ``1.0`` stays a float and ``1`` an integer (the key and fingerprints show which).
+    """
+    from pythlib import load_cli_args  # same root as ``import pythdragoras`` above
+
+    source = Path(__file__).resolve().parents[1] / "vendor/json_structure.py"
+    if not source.is_file():
+        raise PropositionError("TOON の命題ファイルを読むには vendor/json_structure.py（Ironmate）が要る（ソースのチェックアウトで使う）")
+    try:
+        data = load_cli_args().load_vendored("pythdragoras_json_structure", source).parse_toon(raw)
+    except ValueError as exc:
+        raise PropositionError(f"TOON: {exc}") from exc
+    if type(data) is not dict or type(data.get("proposition", [])) is not list:
+        raise PropositionError("TOON の命題ファイルは proposition[N]: の配列を持つオブジェクト")
+    return data
 
 
 def _ancestors(pid: str, parent_of: dict) -> set[str]:

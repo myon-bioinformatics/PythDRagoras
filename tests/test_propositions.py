@@ -53,6 +53,96 @@ def test_load_returns_sha_and_rejects_duplicate_ids(tmp_path):
         pr.load(f)
 
 
+
+# 📜 TOON: the same proposition as the TOML twin. Comments become fields (registration, note); fingerprints match.
+TOML_TWIN = """# 第1弾（事前登録）。2026-12-24 14:30 JST に書いた。単位はまだ作っていない。
+[[proposition]]
+id = "T1"
+statement = "弁が 1 本で全開なら、ずれは 1e-9 未満（2 本以上でも同じ）"
+strength = "always"
+scope = { where = [{ col = "valve_only", op = "==", value = true }] }
+if = [{ col = "n", op = ">=", value = 2 }, { col = "full_open", op = "==", value = true }]
+then = [{ col = "ceil_ratio", op = "<=", value = 1.0 }, { col = "err", op = "<", value = 1e-9 }]
+falsifier = "外れる単位があれば、刻みを書く"
+
+[[proposition]]
+id = "T2"
+statement = "T1 を、全開の条件なしで"
+strength = "usually"
+parent = "T1"
+change = "全開の条件を外した"
+scope = { where = [{ col = "valve_only", op = "==", value = true }] }
+if = [{ col = "n", op = ">=", value = 2 }]
+then = [{ col = "ceil_ratio", op = "<=", value = 1.0 }, { col = "err", op = "<", value = 1e-9 }]
+"""
+
+TOON_TWIN = """registration:
+  round: 1
+  written_at: "2026-12-24T14:30+09:00"
+  seen_before: 単位はまだ作っていない
+proposition[2]:
+  - id: T1
+    statement: 弁が 1 本で全開なら、ずれは 1e-9 未満（2 本以上でも同じ）
+    strength: always
+    scope:
+      where[1]{col,op,value}:
+        valve_only,==,true
+    if[2]{col,op,value}:
+      n,>=,2
+      full_open,==,true
+    then[2]{col,op,value}:
+      ceil_ratio,<=,1.0
+      err,<,1e-9
+    falsifier: 外れる単位があれば、刻みを書く
+  - id: T2
+    statement: T1 を、全開の条件なしで
+    strength: usually
+    parent: T1
+    change: 全開の条件を外した
+    scope:
+      where[1]{col,op,value}:
+        valve_only,==,true
+    if[1]{col,op,value}:
+      n,>=,2
+    then[2]{col,op,value}:
+      ceil_ratio,<=,1.0
+      err,<,1e-9
+"""
+
+
+def test_toon_file_reads_like_its_toml_twin(tmp_path):
+    (tmp_path / "p.toml").write_text(TOML_TWIN, encoding="utf-8")
+    (tmp_path / "p.toon").write_text(TOON_TWIN, encoding="utf-8")
+    old, old_sha = pr.load(tmp_path / "p.toml")
+    new, new_sha = pr.load(tmp_path / "p.toon")
+    assert new == old
+    assert [(pr.identity(p), pr.definition_sha(p)) for p in new] == [(pr.identity(p), pr.definition_sha(p)) for p in old]
+    assert new_sha == hashlib.sha256(TOON_TWIN.encode("utf-8")).hexdigest() != old_sha  # the exact TOON bytes
+    assert pr.load_bytes(TOON_TWIN.encode("utf-8"), toon=True) == (new, new_sha)
+    assert type(new[0]["then"][0]["value"]) is float  # 1.0 stays 1.0: the key shows ceil_ratio<=1.0
+    assert "ceil_ratio<=1.0" in pr.identity(new[0])["key"]
+
+
+@pytest.mark.parametrize("text,msg", [
+    ("proposition[2]:\n  - id: A\n    statement: s\n    strength: always\n    then[1]{col,op,value}:\n      x,>,0\n", "TOON"),
+    ("- a\n", "TOON"),
+    ("proposition: one\n", "proposition"),
+])
+def test_toon_file_errors_are_proposition_file_errors(text, msg):
+    with pytest.raises(pr.PropositionError, match=msg):
+        pr.load_bytes(text.encode("utf-8"), toon=True)
+
+
+def test_toon_file_keeps_the_same_checks(tmp_path):
+    twice = TOON_TWIN.replace("id: T2", "id: T1")
+    with pytest.raises(pr.PropositionError, match="一意"):
+        pr.load_bytes(twice.encode("utf-8"), toon=True)
+    f = tmp_path / "p.toon"
+    f.write_text(TOON_TWIN.replace("    change: 全開の条件を外した\n", ""), encoding="utf-8")
+    with pytest.raises(pr.PropositionError, match="change"):
+        pr.load(f)
+
+
 # ---------- 統計 ----------
 
 def test_wilson_known_values():
