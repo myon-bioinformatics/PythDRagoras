@@ -1,0 +1,85 @@
+schema: pswb-page/1
+title: PythDRagoras 利用ガイド
+theme: modern
+description: 説明を「A ならば B」の命題として書き、反例と異議を並べて検証するツール。答えを出すより、説明の足りない所を見つけるのが目的です。
+icon: ./icon.png
+favicon: ./favicon.png
+blocks[3]:
+  - type: badges
+    items[2]: ⚖️ 命題・反例・異議,🐍 Python 3.12+
+  - type: tabs
+    id: guide
+    tabs[2]:
+      - label: 🧩 機能一覧
+        blocks[2]:
+          - type: section
+            title: 📥 取得
+            blocks[2]{type,text}:
+              text,Python 3.12+ と git が必要です。以下の例はリポジトリ全体を取得して実行します。
+              output,"git clone https://github.com/myon-bioinformatics/PythDRagoras.git\ncd PythDRagoras"
+          - type: section
+            title: ▶️ 実行
+            blocks[3]:
+              - type: card
+                title: 🧮 指標
+                text: TP FP FN TN の4つの数から指標を計算します。 下の数値は練習用です。まず結果の fn が 56 かを入力と見比べます。入力の取り違えがないと分かってから、正解率と見逃しの件数を読みます。
+                blocks[1]{type,text}:
+                  output,"$ python pythdragoras.py 16 0 56 72\n{\"accuracy\": 0.6111111111111112, \"balanced_accuracy\": 0.6111111111111112, \"f1\": 0.36363636363636365, \"fn\": 56, \"fp\": 0, \"mcc\": 0.3535533905932738, \"n\": 144, ..., \"precision\": 1.0, \"recall\": 0.2222222222222222, \"tn\": 72, \"tp\": 16}"
+              - type: card
+                title: 🧩 LittleBit
+                text: 行列を標準入力から渡します。
+                blocks[1]{type,text}:
+                  output,"$ echo '[[1,0,1],[0,1,1],[1,1,0]]' | python pythdragoras.py littlebit --rank 2"
+              - type: card
+                title: 📦 コマンドとして導入
+                text: uv があれば、クローンせずに導入できます。
+                blocks[1]{type,text}:
+                  output,"$ uv tool install git+https://github.com/myon-bioinformatics/PythDRagoras.git\n$ pythdragoras 16 0 56 72"
+      - label: 🔬 検証ガイド
+        blocks[1]:
+          - type: runbook
+            id: verify
+            books[2]:
+              - label: 🐍 python
+                intro: 🤖 のついた手順は CI で実際に動かし、出た結果をそのまま載せています。
+                runbook:
+                  key: pythdragoras/python
+                  steps[4]:
+                    - id: get
+                      title: 📥 ファイルを置く
+                      command: "curl -fsSLO https://raw.githubusercontent.com/myon-bioinformatics/PythDRagoras/main/pythdragoras.py"
+                      needs: 🌐 ネットワーク
+                    - id: metrics
+                      title: 🧮 指標
+                      command: python pythdragoras.py 16 0 56 72
+                      run: true
+                    - id: littlebit
+                      title: 🧩 LittleBit
+                      command: "echo '[[1,0,1],[0,1,1],[1,1,0]]' | python pythdragoras.py littlebit --rank 2"
+                      run: true
+                    - id: tool
+                      title: 📦 コマンドとして導入
+                      command: "uv tool install git+https://github.com/myon-bioinformatics/PythDRagoras.git"
+                      needs: 🌐 ネットワーク
+              - label: ⚡ uv
+                intro: uv があれば Python の版を気にせず動きます。
+                runbook:
+                  key: pythdragoras/uv
+                  steps[2]:
+                    - id: get
+                      title: 📥 ファイルを置く
+                      command: "curl -fsSLO https://raw.githubusercontent.com/myon-bioinformatics/PythDRagoras/main/pythdragoras.py"
+                      needs: 🌐 ネットワーク
+                    - id: metrics
+                      title: 🧮 指標
+                      command: uv run --no-project python pythdragoras.py 16 0 56 72
+                      run: true
+  - type: section
+    title: 🔗 リンク
+    blocks[1]:
+      - type: links
+        items[4]{label,href}:
+          📖 README,"https://github.com/myon-bioinformatics/PythDRagoras#readme"
+          📄 pythdragoras.py,"https://github.com/myon-bioinformatics/PythDRagoras/blob/main/pythdragoras.py"
+          📐 命題の仕様,"https://github.com/myon-bioinformatics/Aoi/blob/main/docs/propositions.md"
+          🔵 Aoi,"https://github.com/myon-bioinformatics/Aoi"
