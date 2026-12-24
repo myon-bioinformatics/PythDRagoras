@@ -255,7 +255,7 @@ jobs:
           sparse-checkout: |
             /pilot/
             /scripts/implementation_scan.py
-            /docs/implementation-ownership.*
+            /docs/implementation-ownership.toon
             /tools/repo_cli.py
             /vendor/cli_args.py
             /vendor/json_structure.py
