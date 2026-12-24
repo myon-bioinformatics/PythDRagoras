@@ -255,13 +255,17 @@ jobs:
           sparse-checkout: |
             /pilot/
             /scripts/implementation_scan.py
-            /docs/implementation-ownership.json
+            /docs/implementation-ownership.*
+            /tools/repo_cli.py
+            /vendor/cli_args.py
+            /vendor/json_structure.py
+            /vendor/toon_format/
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.15.1"
       - name: Reject independently reimplemented grid kernels
-        run: python -S .parent-driver/scripts/implementation_scan.py --contract .parent-driver/docs/implementation-ownership.json --checkout myon-bioinformatics/PythDRagoras=.
+        run: python -S .parent-driver/scripts/implementation_scan.py --checkout myon-bioinformatics/PythDRagoras=.
       - name: Verify vendor lock
         run: python .parent-driver/pilot/vendor_dispatch.py --manifest vendor.lock.json --verify-ci-lock "${{ steps.parent.outputs.sha }}"
 

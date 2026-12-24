@@ -315,7 +315,9 @@ def test_declared_canonical_grid_kernel_scan_uses_the_resolved_parent():
     """Do not add a second standalone scanner or a new workflow to this child."""
     job = fleet.workflow_job(ROOT, "vendor-dispatch", "ci.yml")
     assert "implementation_scan.py" in job
-    assert "docs/implementation-ownership.json" in job
+    assert "/docs/implementation-ownership.*" in job  # the parent's record, JSON or its TOON original
+    assert "/vendor/json_structure.py" in job and "/vendor/toon_format/" in job and "/tools/repo_cli.py" in job
+    assert "--contract" not in job
     assert "--checkout myon-bioinformatics/PythDRagoras=." in job
     assert "python -S .parent-driver/" in job
 
