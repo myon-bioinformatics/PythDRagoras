@@ -1,22 +1,10 @@
 """next_seeds.py（#48 で消えた propositions.py の next サブコマンド）。#48 の前の test_propositions.py のテストを移した。"""
 
 import pytest
-import polars as pl
 
 from pythlib import next_seeds as ns
 from pythlib import propositions as pr
-
-
-def table(rows):
-    """rows: (team, season, rd, rank, rank_pythag)"""
-    return pl.DataFrame([{"team": t, "team_name": t.upper(), "season": s, "league": "C", "rd": rd,
-                          "rank": rk, "rank_pythag": rp, "rank_gap": rk - rp}
-                         for t, s, rd, rk, rp in rows])
-
-
-P1 = {"id": "P1", "statement": "得失点差がプラスならAクラス", "strength": "usually", "min_n": 1,
-      "if": [{"col": "rd", "op": ">", "value": 0}], "then": [{"col": "rank", "op": "<=", "value": 3}],
-      "surprise": "rank_gap", "context": ["rank_pythag"], "links": ["H3"]}
+from _proposition_helpers import P1, table
 
 
 # ---------- 4つの形を並べて読む（次の命題の種） ----------

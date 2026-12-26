@@ -1,8 +1,7 @@
 """No evaluation row or label may change fitted operators or rule selection."""
-import hashlib, itertools, json
+import itertools, json
 from pathlib import Path
 
-import numpy as np
 import polars as pl
 import pytest
 

@@ -1,4 +1,4 @@
-import json, random, subprocess, sys
+import json, random
 from pathlib import Path
 import pytest
 from pythlib.score_sensitivity import analyze, sweep, team_games

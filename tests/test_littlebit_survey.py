@@ -1,6 +1,6 @@
 """littlebit_survey: 乗算・浮動小数なしのコア、FWHT の往復、シナリオごとの合格線（オフライン）。"""
 
-import ast, inspect, random, subprocess, sys
+import ast, inspect, random
 from pathlib import Path
 
 import pytest
