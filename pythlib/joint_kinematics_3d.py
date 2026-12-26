@@ -21,8 +21,10 @@ Four capabilities are provided:
 
 All vectors are 3-tuples of finite floats; all rotation matrices are 3x3
 row-major tuples of finite floats with orthonormal columns and determinant +1.
-Invalid inputs (booleans, non-finite numbers, non-positive lengths or radii,
-improper matrices, unknown identifiers) raise ValueError.
+Invalid or non-representable inputs (booleans, non-finite numbers, overflowing
+integers, non-positive lengths or radii, improper matrices, non-sequence
+containers, unknown identifiers, or overflowing derived outputs) raise
+ValueError.
 """
 
 from __future__ import annotations
@@ -38,7 +40,15 @@ EulerOrder = Literal["YXY", "YXZ", "XYZ"]
 Waveform = Literal["cosine", "sine"]
 AnatomicalPlane = Literal["axial", "coronal", "sagittal"]
 DRRView = Literal["true_ap", "true_lateral", "scapular_y"]
-CylinderSliceShape = Literal["none", "point", "line", "circle", "ellipse", "clipped_ellipse", "rectangle"]
+CylinderSliceShape = Literal[
+    "none",
+    "point",
+    "line",
+    "circle",
+    "ellipse",
+    "clipped_ellipse",
+    "rectangle",
+]
 
 __all__ = [
     "ANATOMICAL_PLANE_NORMALS",
@@ -200,13 +210,28 @@ class DRRProjection:
     hits: tuple[RayEllipsoidHit, ...]
 
 
+def _require_finite(value: float, name: str) -> float:
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite, got {value!r}")
+    return value
+
+
+def _require_finite_vec3(v: Vec3, name: str) -> Vec3:
+    return (
+        _require_finite(v[0], f"{name}[0]"),
+        _require_finite(v[1], f"{name}[1]"),
+        _require_finite(v[2], f"{name}[2]"),
+    )
+
+
 def _require_real(value: object, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a real number, got {value!r}")
-    out = float(value)
-    if not math.isfinite(out):
-        raise ValueError(f"{name} must be finite, got {value!r}")
-    return out
+    try:
+        out = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} is out of float range, got {value!r}") from exc
+    return _require_finite(out, name)
 
 
 def _require_positive(value: object, name: str) -> float:
@@ -223,13 +248,20 @@ def _require_non_negative(value: object, name: str) -> float:
     return out
 
 
+def _require_sequence(value: object, name: str) -> Sequence[object]:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise ValueError(f"{name} must be a sequence")
+    return value
+
+
 def _require_vec3(value: object, name: str) -> Vec3:
-    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 3:
+    seq = _require_sequence(value, name)
+    if len(seq) != 3:
         raise ValueError(f"{name} must be a length-3 sequence of real numbers")
     return (
-        _require_real(value[0], f"{name}[0]"),
-        _require_real(value[1], f"{name}[1]"),
-        _require_real(value[2], f"{name}[2]"),
+        _require_real(seq[0], f"{name}[0]"),
+        _require_real(seq[1], f"{name}[1]"),
+        _require_real(seq[2], f"{name}[2]"),
     )
 
 
@@ -244,21 +276,23 @@ def _require_positive_vec3(value: object, name: str) -> Vec3:
 
 def _require_unit_direction(value: object, name: str) -> Vec3:
     v = _require_vec3(value, name)
-    length = _norm(v)
-    if length == 0.0:
+    scale = max(abs(v[0]), abs(v[1]), abs(v[2]))
+    if scale == 0.0:
         raise ValueError(f"{name} must be non-zero")
-    return (v[0] / length, v[1] / length, v[2] / length)
+    sv = (v[0] / scale, v[1] / scale, v[2] / scale)
+    length = _norm(sv)
+    return (sv[0] / length, sv[1] / length, sv[2] / length)
 
 
 def _require_mat3(value: object, name: str) -> Mat3:
-    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 3:
+    seq = _require_sequence(value, name)
+    if len(seq) != 3:
         raise ValueError(f"{name} must be a 3x3 sequence of real numbers")
-    rows = (
-        _require_vec3(value[0], f"{name}[0]"),
-        _require_vec3(value[1], f"{name}[1]"),
-        _require_vec3(value[2], f"{name}[2]"),
+    return (
+        _require_vec3(seq[0], f"{name}[0]"),
+        _require_vec3(seq[1], f"{name}[1]"),
+        _require_vec3(seq[2], f"{name}[2]"),
     )
-    return rows
 
 
 def _require_order(order: object) -> EulerOrder:
@@ -280,7 +314,7 @@ def _cross(a: Vec3, b: Vec3) -> Vec3:
 
 
 def _norm(v: Vec3) -> float:
-    return math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+    return math.hypot(*v)
 
 
 def _add(a: Vec3, b: Vec3) -> Vec3:
@@ -369,6 +403,14 @@ def _orthonormal_plane_basis(normal: Vec3) -> tuple[Vec3, Vec3]:
     return (u, v)
 
 
+def _scale_radii(radii: Vec3, name: str) -> tuple[float, Vec3]:
+    r_scale = max(radii)
+    rs = (radii[0] / r_scale, radii[1] / r_scale, radii[2] / r_scale)
+    if min(rs) == 0.0:
+        raise ValueError(f"{name} aspect ratio is out of float range")
+    return (r_scale, rs)
+
+
 def euler_to_rotation_matrix(angles: Sequence[float], order: EulerOrder = "YXY") -> Mat3:
     """Convert intrinsic 3D Euler angles (radians) into a proper 3x3 rotation matrix.
 
@@ -455,8 +497,8 @@ def interpolate_periodic_angles(
     if waveform not in ("cosine", "sine"):
         raise ValueError(f"waveform must be 'cosine' or 'sine', got {waveform!r}")
 
-    omega = (2.0 * math.pi) / period_f
-    phase = omega * t_f
+    omega = _require_finite((2.0 * math.pi) / period_f, "angular frequency")
+    phase = _require_finite(omega * t_f, "phase")
     if waveform == "cosine":
         weight = 0.5 * (1.0 - math.cos(phase))
         dweight_dt = 0.5 * omega * math.sin(phase)
@@ -464,17 +506,9 @@ def interpolate_periodic_angles(
         weight = math.sin(phase)
         dweight_dt = omega * math.cos(phase)
 
-    deltas = (peak[0] - start[0], peak[1] - start[1], peak[2] - start[2])
-    angles = (
-        start[0] + weight * deltas[0],
-        start[1] + weight * deltas[1],
-        start[2] + weight * deltas[2],
-    )
-    velocity = (
-        dweight_dt * deltas[0],
-        dweight_dt * deltas[1],
-        dweight_dt * deltas[2],
-    )
+    deltas = _require_finite_vec3(_sub(peak, start), "angle delta")
+    angles = _require_finite_vec3(_add(start, _scale(deltas, weight)), "angles")
+    velocity = _require_finite_vec3(_scale(deltas, dweight_dt), "angular_velocity")
     return PeriodicAngleState(
         t=t_f,
         period=period_f,
@@ -491,9 +525,10 @@ def forward_kinematics_chain(
 ) -> tuple[LinkPose, ...]:
     """Compute cumulative world orientations and joint positions for a 3D link chain."""
     pos = _require_vec3(root_position, "root_position")
+    seq_links = _require_sequence(links, "links")
     rot = _IDENTITY_MAT3
     poses: list[LinkPose] = []
-    for index, link in enumerate(links):
+    for index, link in enumerate(seq_links):
         if not isinstance(link, KinematicsLink):
             raise ValueError(f"links[{index}] must be a KinematicsLink")
         if not isinstance(link.name, str) or not link.name.strip():
@@ -503,7 +538,10 @@ def forward_kinematics_chain(
         local_rot = euler_to_rotation_matrix(link.angles, link.order)
         rot = _mat_mul(rot, local_rot)
         direction = _mat_vec(rot, axis)
-        end_pos = _add(pos, _scale(direction, length))
+        end_pos = _require_finite_vec3(
+            _add(pos, _scale(direction, length)),
+            f"links[{index}].end_position",
+        )
         poses.append(
             LinkPose(
                 name=link.name,
@@ -535,9 +573,27 @@ def shoulder_chain_kinematics(
     """Evaluate a three-link clavicle -> scapula -> humerus shoulder chain."""
     seq = _require_order(order)
     chain = (
-        KinematicsLink("clavicle", clavicle_length, _require_vec3(clavicle_axis, "clavicle_axis"), _require_vec3(clavicle_angles, "clavicle_angles"), seq),
-        KinematicsLink("scapula", scapula_length, _require_vec3(scapula_axis, "scapula_axis"), _require_vec3(scapula_angles, "scapula_angles"), seq),
-        KinematicsLink("humerus", humerus_length, _require_vec3(humerus_axis, "humerus_axis"), _require_vec3(humerus_angles, "humerus_angles"), seq),
+        KinematicsLink(
+            "clavicle",
+            clavicle_length,
+            _require_vec3(clavicle_axis, "clavicle_axis"),
+            _require_vec3(clavicle_angles, "clavicle_angles"),
+            seq,
+        ),
+        KinematicsLink(
+            "scapula",
+            scapula_length,
+            _require_vec3(scapula_axis, "scapula_axis"),
+            _require_vec3(scapula_angles, "scapula_angles"),
+            seq,
+        ),
+        KinematicsLink(
+            "humerus",
+            humerus_length,
+            _require_vec3(humerus_axis, "humerus_axis"),
+            _require_vec3(humerus_angles, "humerus_angles"),
+            seq,
+        ),
     )
     poses = forward_kinematics_chain(root_position, chain)
     clav, scap, hum = poses
@@ -558,7 +614,8 @@ def resolve_plane_normal(plane: AnatomicalPlane | Sequence[float]) -> Vec3:
     if isinstance(plane, str):
         if plane not in ANATOMICAL_PLANE_NORMALS:
             raise ValueError(
-                f"plane must be one of {tuple(ANATOMICAL_PLANE_NORMALS)} or a 3D vector, got {plane!r}"
+                f"plane must be one of {tuple(ANATOMICAL_PLANE_NORMALS)} "
+                f"or a 3D vector, got {plane!r}"
             )
         return ANATOMICAL_PLANE_NORMALS[plane]
     return _require_unit_direction(plane, "plane")
@@ -576,7 +633,8 @@ def slice_ellipsoid_plane(
     """Compute the exact closed-form intersection of an oriented 3D ellipsoid and a plane.
 
     The ellipsoid is (x - c)^T R diag(1/r_i^2) R^T (x - c) = 1 and the plane is
-    n . x = offset where n is the resolved unit normal.
+    n . x = offset where n is the resolved unit normal. Coordinates are scaled
+    by max(radii) internally to avoid underflow/overflow for extreme radii.
     """
     c = _require_vec3(center, "center")
     r = _require_positive_vec3(radii, "radii")
@@ -585,17 +643,15 @@ def slice_ellipsoid_plane(
     off = _require_real(offset, "offset")
     tol_f = _require_positive(tol, "tol")
 
-    # Compute Q = R diag(1/r_i^2) R^T action and support distance h = sqrt(n^T Q^-1 n).
+    r_scale, rs = _scale_radii(r, "radii")
     rt = _mat_transpose(rot)
     n_local = _mat_vec(rt, n)
-    h_sq = (
-        (n_local[0] * r[0]) ** 2
-        + (n_local[1] * r[1]) ** 2
-        + (n_local[2] * r[2]) ** 2
-    )
-    d = off - _dot(n, c)
-    rhs = 1.0 - (d * d) / h_sq
-    if rhs < -tol_f:
+    h_s = math.hypot(n_local[0] * rs[0], n_local[1] * rs[1], n_local[2] * rs[2])
+    d_raw = _require_finite(off - _dot(n, c), "plane distance")
+    d_s = _require_finite(d_raw / r_scale, "scaled plane distance")
+    ratio = d_s / h_s
+
+    if not math.isfinite(ratio) or abs(ratio) > math.sqrt(1.0 + tol_f):
         return EllipsoidSlice(
             intersects=False,
             is_tangent=False,
@@ -608,29 +664,37 @@ def slice_ellipsoid_plane(
             offset=off,
         )
 
-    inv_r2 = (1.0 / (r[0] * r[0]), 1.0 / (r[1] * r[1]), 1.0 / (r[2] * r[2]))
+    rhs = 1.0 - ratio * ratio
 
-    def _apply_q(vec: Vec3) -> Vec3:
+    inv_rs = (1.0 / rs[0], 1.0 / rs[1], 1.0 / rs[2])
+    inv_rs2 = (inv_rs[0] * inv_rs[0], inv_rs[1] * inv_rs[1], inv_rs[2] * inv_rs[2])
+    if not all(math.isfinite(x) for x in inv_rs2):
+        raise ValueError("radii aspect ratio is too extreme for float64")
+
+    def _apply_qs(vec: Vec3) -> Vec3:
         local = _mat_vec(rt, vec)
-        scaled = (local[0] * inv_r2[0], local[1] * inv_r2[1], local[2] * inv_r2[2])
+        scaled = (local[0] * inv_rs2[0], local[1] * inv_rs2[1], local[2] * inv_rs2[2])
         return _mat_vec(rot, scaled)
 
     e1, e2 = _orthonormal_plane_basis(n)
-    q_e1 = _apply_q(e1)
-    q_e2 = _apply_q(e2)
-    q_n = _apply_q(n)
+    q_e1 = _apply_qs(e1)
+    q_e2 = _apply_qs(e2)
+    q_n = _apply_qs(n)
 
     a00 = _dot(e1, q_e1)
     a01 = _dot(e1, q_e2)
     a11 = _dot(e2, q_e2)
-    b0 = d * _dot(e1, q_n)
-    b1 = d * _dot(e2, q_n)
+    b0 = d_s * _dot(e1, q_n)
+    b1 = d_s * _dot(e2, q_n)
 
-    det_a = a00 * a11 - a01 * a01
-    y0 = (-a11 * b0 + a01 * b1) / det_a
-    y1 = (a01 * b0 - a00 * b1) / det_a
-    q0 = _add(c, _scale(n, d))
-    center_3d = _add(q0, _add(_scale(e1, y0), _scale(e2, y1)))
+    det_a = _require_finite(a00 * a11 - a01 * a01, "ellipse quadratic determinant")
+    y0_s = (-a11 * b0 + a01 * b1) / det_a
+    y1_s = (a01 * b0 - a00 * b1) / det_a
+    q0 = _add(c, _scale(n, d_raw))
+    center_3d = _require_finite_vec3(
+        _add(q0, _add(_scale(e1, y0_s * r_scale), _scale(e2, y1_s * r_scale))),
+        "ellipse_center_3d",
+    )
 
     if rhs <= tol_f:
         return EllipsoidSlice(
@@ -655,11 +719,11 @@ def slice_ellipsoid_plane(
     ct = math.cos(theta)
     st = math.sin(theta)
 
-    semi_minor = math.sqrt(rhs / lam_max)
-    semi_major = math.sqrt(rhs / lam_min)
+    semi_minor = _require_finite(math.sqrt(rhs / lam_max) * r_scale, "semi_minor")
+    semi_major = _require_finite(math.sqrt(rhs / lam_min) * r_scale, "semi_major")
     minor_axis_3d = _add(_scale(e1, ct), _scale(e2, st))
     major_axis_3d = _add(_scale(e1, -st), _scale(e2, ct))
-    area = math.pi * semi_major * semi_minor
+    area = _require_finite(math.pi * semi_major * semi_minor, "area")
 
     return EllipsoidSlice(
         intersects=True,
@@ -674,21 +738,22 @@ def slice_ellipsoid_plane(
     )
 
 
-def _disk_cap_area(radius: float, t: float) -> float:
-    """Area of {(x, y) : x^2 + y^2 <= radius^2, x <= t}."""
-    if t <= -radius:
+def _unit_disk_cap_area(t: float) -> float:
+    """Area of {(x, y) : x^2 + y^2 <= 1, x <= t}."""
+    if t <= -1.0:
         return 0.0
-    if t >= radius:
-        return math.pi * radius * radius
-    return radius * radius * math.acos(-t / radius) + t * math.sqrt(radius * radius - t * t)
+    if t >= 1.0:
+        return math.pi
+    return math.acos(-t) + t * math.sqrt((1.0 - t) * (1.0 + t))
 
 
-def _disk_strip_x_moment(radius: float, x_low: float, x_high: float) -> float:
-    """Exact integral of 2 * x * sqrt(r^2 - x^2) over [x_low, x_high] clamped to [-r, r]."""
-    lo = max(-radius, min(radius, x_low))
-    hi = max(-radius, min(radius, x_high))
-    r2 = radius * radius
-    return -(2.0 / 3.0) * (max(0.0, r2 - hi * hi) ** 1.5 - max(0.0, r2 - lo * lo) ** 1.5)
+def _unit_disk_strip_x_moment(x_low: float, x_high: float) -> float:
+    """Exact integral of 2 * x * sqrt(1 - x^2) over [x_low, x_high] clamped to [-1, 1]."""
+    lo = max(-1.0, min(1.0, x_low))
+    hi = max(-1.0, min(1.0, x_high))
+    hi_term = max(0.0, (1.0 - hi) * (1.0 + hi)) ** 1.5
+    lo_term = max(0.0, (1.0 - lo) * (1.0 + lo)) ** 1.5
+    return -(2.0 / 3.0) * (hi_term - lo_term)
 
 
 def slice_cylinder_plane(
@@ -704,8 +769,9 @@ def slice_cylinder_plane(
     """Compute the exact closed-form intersection of a finite right circular cylinder and a plane.
 
     Handles perpendicular circular cross-sections, full oblique ellipses,
-    cap-clipped oblique ellipses (exact disk-strip closed form with centroid),
-    parallel rectangular sections, tangent line/point contacts, and misses.
+    cap-clipped oblique ellipses (exact unit-disk-strip closed form with
+    centroid), parallel rectangular sections, tangent line/point contacts, and
+    misses. Length and area tolerances scale relative to radius and height.
     """
     p0 = _require_vec3(base_center, "base_center")
     u = _require_unit_direction(axis, "axis")
@@ -717,92 +783,111 @@ def slice_cylinder_plane(
 
     cos_theta = _dot(n, u)
     abs_c = abs(cos_theta)
-    d0 = off - _dot(n, p0)
+    d0 = _require_finite(off - _dot(n, p0), "plane distance")
+    r_tol = r * tol_f
+    h_tol = h * tol_f
 
     # Case 1: Plane parallel to cylinder axis.
     if abs_c <= tol_f:
         abs_d0 = abs(d0)
-        if abs_d0 > r + tol_f:
+        if abs_d0 > r + r_tol:
             return CylinderSlice(False, "none", None, (0.0, 0.0), 0.0, 0.0, 0.0, n, off)
-        center = _add(_add(p0, _scale(u, 0.5 * h)), _scale(n, d0))
-        if abs_d0 >= r - tol_f:
+        center = _require_finite_vec3(
+            _add(_add(p0, _scale(u, 0.5 * h)), _scale(n, d0)),
+            "center_3d",
+        )
+        if abs_d0 >= r - r_tol:
             return CylinderSlice(True, "line", center, (0.0, 0.0), 0.0, h, 0.0, n, off)
-        width = 2.0 * math.sqrt(r * r - d0 * d0)
-        return CylinderSlice(True, "rectangle", center, (0.0, 0.0), width, h, width * h, n, off)
+        width = _require_finite(
+            2.0 * math.sqrt((r - abs_d0) * (r + abs_d0)),
+            "width",
+        )
+        area = _require_finite(width * h, "area")
+        return CylinderSlice(True, "rectangle", center, (0.0, 0.0), width, h, area, n, off)
 
     # Case 2: Plane perpendicular to cylinder axis.
     if 1.0 - abs_c <= tol_f:
-        s_hit = d0 / cos_theta
-        if s_hit < -tol_f or s_hit > h + tol_f:
+        s_hit = _require_finite(d0 / cos_theta, "axial intercept")
+        if s_hit < -h_tol or s_hit > h + h_tol:
             return CylinderSlice(False, "none", None, (0.0, 0.0), 0.0, 0.0, 0.0, n, off)
         s_clamped = max(0.0, min(h, s_hit))
-        center = _add(p0, _scale(u, s_clamped))
+        center = _require_finite_vec3(_add(p0, _scale(u, s_clamped)), "center_3d")
+        area = _require_finite(math.pi * r * r, "area")
         return CylinderSlice(
             True,
             "circle",
             center,
             (r, r),
-            2.0 * r,
-            2.0 * r,
-            math.pi * r * r,
+            _require_finite(2.0 * r, "width"),
+            _require_finite(2.0 * r, "length"),
+            area,
             n,
             off,
         )
 
-    # Case 3: Oblique plane; project disk x in [x_low, x_high] along steepest in-plane rise.
+    # Case 3: Oblique plane; work in dimensionless unit-disk coordinates u = x / r.
     w = _sub(n, _scale(u, cos_theta))
     s_perp = _norm(w)
     e1 = _scale(w, 1.0 / s_perp)
 
     x_a = d0 / s_perp
     x_b = (d0 - cos_theta * h) / s_perp
-    x_low = min(x_a, x_b)
-    x_high = max(x_a, x_b)
+    u_low = min(x_a, x_b) / r
+    u_high = max(x_a, x_b) / r
 
-    semi_major = r / abs_c
+    semi_major = _require_finite(r / abs_c, "semi_major")
     semi_minor = r
+    width = _require_finite(2.0 * semi_minor, "width")
+    length = _require_finite(2.0 * semi_major, "length")
 
     # Full unclipped ellipse lies strictly inside the cylinder height.
-    if x_low <= -r + tol_f and x_high >= r - tol_f:
-        s_center = d0 / cos_theta
-        center = _add(p0, _scale(u, s_center))
-        area = math.pi * semi_major * semi_minor
+    if u_low <= -1.0 + tol_f and u_high >= 1.0 - tol_f:
+        s_center = _require_finite(d0 / cos_theta, "ellipse axial center")
+        center = _require_finite_vec3(_add(p0, _scale(u, s_center)), "center_3d")
+        area = _require_finite(math.pi * semi_major * semi_minor, "area")
         return CylinderSlice(
             True,
             "ellipse",
             center,
             (semi_major, semi_minor),
-            2.0 * semi_minor,
-            2.0 * semi_major,
+            width,
+            length,
             area,
             n,
             off,
         )
 
     # Miss outside cylinder end-caps.
-    if x_high < -r - tol_f or x_low > r + tol_f:
+    if u_high < -1.0 - tol_f or u_low > 1.0 + tol_f:
         return CylinderSlice(False, "none", None, (0.0, 0.0), 0.0, 0.0, 0.0, n, off)
 
-    # Single rim tangent point.
-    disk_area = _disk_cap_area(r, x_high) - _disk_cap_area(r, x_low)
-    if disk_area <= tol_f:
-        x_pt = max(-r, min(r, 0.5 * (x_low + x_high)))
+    # Single rim tangent point (scale-invariant unit-disk area check).
+    unit_area = _unit_disk_cap_area(u_high) - _unit_disk_cap_area(u_low)
+    if unit_area <= tol_f:
+        u_pt = max(-1.0, min(1.0, 0.5 * (u_low + u_high)))
+        x_pt = u_pt * r
         s_pt = max(0.0, min(h, (d0 - s_perp * x_pt) / cos_theta))
-        center = _add(_add(p0, _scale(u, s_pt)), _scale(e1, x_pt))
+        center = _require_finite_vec3(
+            _add(_add(p0, _scale(u, s_pt)), _scale(e1, x_pt)),
+            "center_3d",
+        )
         return CylinderSlice(True, "point", center, (0.0, 0.0), 0.0, 0.0, 0.0, n, off)
 
-    # Exact cap-clipped oblique ellipse.
-    x_bar = _disk_strip_x_moment(r, x_low, x_high) / disk_area
+    # Exact cap-clipped oblique ellipse with analytic centroid.
+    x_bar = (_unit_disk_strip_x_moment(u_low, u_high) / unit_area) * r
     s_bar = (d0 - s_perp * x_bar) / cos_theta
-    center = _add(_add(p0, _scale(u, s_bar)), _scale(e1, x_bar))
-    area = disk_area / abs_c
+    center = _require_finite_vec3(
+        _add(_add(p0, _scale(u, s_bar)), _scale(e1, x_bar)),
+        "center_3d",
+    )
+    area = _require_finite(unit_area * semi_minor * semi_major, "area")
     return CylinderSlice(
         True,
         "clipped_ellipse",
         center,
         (semi_major, semi_minor),
-        2.0 * semi_minor,
-        2.0 * semi_major,
+        width,
+        length,
         area,
         n,
         off,
@@ -834,7 +919,9 @@ def ray_ellipsoid_chord_length(
 
     The ray direction is normalized internally so t_enter, t_exit, and
     chord_length are reported in world distance units along the line
-    ray_origin + t * unit(ray_direction).
+    ray_origin + t * unit(ray_direction). Evaluation uses closest-approach
+    coordinates normalized by max(radii) for scale invariance and numerical
+    stability across extreme radii.
     """
     origin = _require_vec3(ray_origin, "ray_origin")
     direction = _require_unit_direction(ray_direction, "ray_direction")
@@ -843,27 +930,42 @@ def ray_ellipsoid_chord_length(
     rot = _require_rotation_matrix(rotation, "rotation")
     tol_f = _require_positive(tol, "tol")
 
+    r_scale, rs = _scale_radii(r, "radii")
     rt = _mat_transpose(rot)
-    o_local = _mat_vec(rt, _sub(origin, c))
+    o_world = _require_finite_vec3(_sub(origin, c), "ray offset")
+    o_local = _mat_vec(rt, o_world)
     d_local = _mat_vec(rt, direction)
-    o_s = (o_local[0] / r[0], o_local[1] / r[1], o_local[2] / r[2])
-    d_s = (d_local[0] / r[0], d_local[1] / r[1], d_local[2] / r[2])
+    o_s = _require_finite_vec3(
+        (
+            (o_local[0] / r_scale) / rs[0],
+            (o_local[1] / r_scale) / rs[1],
+            (o_local[2] / r_scale) / rs[2],
+        ),
+        "scaled ray origin",
+    )
+    d_s = _require_finite_vec3(
+        (d_local[0] / rs[0], d_local[1] / rs[1], d_local[2] / rs[2]),
+        "scaled ray direction",
+    )
 
-    a = _dot(d_s, d_s)
-    half_b = _dot(o_s, d_s)
-    quad_c = _dot(o_s, o_s) - 1.0
-    disc = half_b * half_b - a * quad_c
+    a = _require_finite(_dot(d_s, d_s), "ray quadratic coefficient")
+    t_closest_s = _require_finite(-_dot(o_s, d_s) / a, "ray closest parameter")
+    p_s = _add(o_s, _scale(d_s, t_closest_s))
+    p_norm = _norm(p_s)
 
-    if disc < -tol_f:
+    if not math.isfinite(p_norm) or p_norm > math.sqrt(1.0 + tol_f):
         return RayEllipsoidHit(False, False, None, None, 0.0)
-    if disc <= tol_f:
-        t_mid = -half_b / a
+
+    margin = 1.0 - p_norm * p_norm
+    if margin <= tol_f:
+        t_mid = _require_finite(t_closest_s * r_scale, "t_mid")
         return RayEllipsoidHit(True, True, t_mid, t_mid, 0.0)
 
-    sqrt_disc = math.sqrt(disc)
-    t_enter = (-half_b - sqrt_disc) / a
-    t_exit = (-half_b + sqrt_disc) / a
-    return RayEllipsoidHit(True, False, t_enter, t_exit, t_exit - t_enter)
+    dt_s = math.sqrt(margin / a)
+    t_enter = _require_finite((t_closest_s - dt_s) * r_scale, "t_enter")
+    t_exit = _require_finite((t_closest_s + dt_s) * r_scale, "t_exit")
+    chord_length = _require_finite(2.0 * dt_s * r_scale, "chord_length")
+    return RayEllipsoidHit(True, False, t_enter, t_exit, chord_length)
 
 
 def drr_projection_line_integral(
@@ -876,9 +978,10 @@ def drr_projection_line_integral(
     """Compute exact Beer-Lambert optical depth and transmission across weighted ellipsoids."""
     origin = _require_vec3(ray_origin, "ray_origin")
     direction = resolve_drr_view(view_or_direction)
+    seq_ellipsoids = _require_sequence(ellipsoids, "ellipsoids")
     optical_depth = 0.0
     hits: list[RayEllipsoidHit] = []
-    for index, ell in enumerate(ellipsoids):
+    for index, ell in enumerate(seq_ellipsoids):
         if not isinstance(ell, AttenuatingEllipsoid):
             raise ValueError(f"ellipsoids[{index}] must be an AttenuatingEllipsoid")
         mu = _require_non_negative(ell.attenuation, f"ellipsoids[{index}].attenuation")
@@ -890,7 +993,10 @@ def drr_projection_line_integral(
             ell.rotation,
             tol=tol,
         )
-        optical_depth += mu * hit.chord_length
+        optical_depth = _require_finite(
+            optical_depth + mu * hit.chord_length,
+            "optical_depth",
+        )
         hits.append(hit)
     return DRRProjection(
         view_direction=direction,
