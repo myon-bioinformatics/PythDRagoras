@@ -198,38 +198,22 @@ class TestSharedFailureHandoff:
     def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job(self):
         # 🐺 Err-o-RoadRunner watches the one suite run; 🎭 the parent's shared sentinel action fetches the providers (own
         # sources follow main) and gates the declared propositions on its observation, then keeps it (not junit-*).
+        # The wiring itself (fetch → exact command → gate) is the parent's fleet_check.sentinel_gate; here: this lane's values.
         job = fleet.workflow_job(ROOT, "test", "ci.yml")
-        deps, facts = ".test-deps/sentinel", "build/sentinel/sentinel-facts.json"
-        action = "        uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main\n        with:\n"
-        fetch = f"      - name: Fetch the sentinel and its gate providers\n{action}          stage: fetch\n          path: {deps}\n"
-        suite = ("uv run --locked --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" pytest -q"
-                 " -c pyproject.toml pythdragoras/tests --junitxml=\"$GITHUB_WORKSPACE/reports/junit.xml\"\n")
-        wrapped = (
-            "      - name: Test with JUnit\n"
-            "        working-directory: .test-deps/aoi\n"
-            "        run: >-\n"
-            f"          python -S \"$GITHUB_WORKSPACE/{deps}/erroroadrunner/erroroadrunner.py\" run --timeout 300 --summary\n"
-            "          --junit \"$GITHUB_WORKSPACE/reports/junit.xml\"\n"
-            "          --report-json \"$GITHUB_WORKSPACE/build/sentinel/sentinel.json\"\n"
-            f"          --facts-json \"$GITHUB_WORKSPACE/{facts}\"\n"
-            "          --require \"finishes=timed_out == false\" --require \"not_hung=hung == false\"\n"
-            "          --expect \"keeps_talking=longest_silence_seconds < 120\" --\n"
-            f"          {suite}"
-        )  # default --exit-mode child: the step's exit code is pytest's
-        observed = f"        if: ${{{{ !cancelled() && hashFiles('{facts}') != '' }}}}\n"
-        gate = (
-            "      - name: Gate and preserve the suite observation\n" + observed + action +
-            "          stage: gate\n"
-            f"          path: {deps}\n"
-            "          observation: build/sentinel\n"
-            "          scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}\n"
-            "          artifact: sentinel-py${{ matrix.python }}\n"  # not junit-*: the collector's expected reports stay exact
-        )
-        assert job.count(fetch) == 1 and job.count(wrapped) == 1 and job.count(gate) == 1
-        assert job.index(fetch) < job.index(wrapped) < job.index(gate) < job.index("      - name: Preserve JUnit report\n")
+        deps = ".test-deps/sentinel"
+        suite = ("uv run --directory .test-deps/aoi --locked --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\""
+                 " pytest -q -c pyproject.toml pythdragoras/tests --junitxml=\"$GITHUB_WORKSPACE/reports/junit.xml\"")
+        wired = fleet.sentinel_gate(job, suite, timeout=300, silence=120, deps=deps, junit="reports/junit.xml",
+                                    runner="python -S")  # default --exit-mode child: the step's exit code is pytest's
+        steps = job.split("\n      - ")
+        run = steps.index(wired["run"])
+        assert wired["run"].startswith("name: Test with JUnit\n        run: >-\n")  # at the workspace root, the suite in Aoi
+        assert steps[:run].count(wired["fetch"]) == 1 and steps[run + 1] == wired["gate"]
+        assert steps[run + 2].startswith("name: Preserve JUnit report\n")
         assert job.count("pythdragoras/tests") == 1  # the suite runs once, inside the sentinel
         for forbidden in ("--exit-mode", "--coyote", "continue-on-error", "|| true"):
             assert forbidden not in job
+        assert "if:" not in wired["fetch"]
         assert "name: junit-py${{ matrix.python }}\n          path: reports/junit.xml\n          if-no-files-found: error" in job
         assert job.count("actions/sentinel@") == 2 and "repository: myon-bioinformatics/PythDRagoras" not in job
 

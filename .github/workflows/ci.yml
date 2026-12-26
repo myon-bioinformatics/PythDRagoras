@@ -125,16 +125,15 @@ jobs:
           path: .test-deps/sentinel
       # 依存は Aoi の lock（pytest・polars・numpy）を使う。このリポジトリのルートは uv tool の pyproject だけで、依存グループも uv.lock も持たない
       # 🐺 A hang is stopped at 300 s, before the 10-minute job limit, with its last words kept; the exit code is pytest's.
+      # The suite runs inside the Aoi checkout (uv run --directory), the sentinel and its reports stay at the workspace root.
       - name: Test with JUnit
-        working-directory: .test-deps/aoi
         run: >-
-          python -S "$GITHUB_WORKSPACE/.test-deps/sentinel/erroroadrunner/erroroadrunner.py" run --timeout 300 --summary
-          --junit "$GITHUB_WORKSPACE/reports/junit.xml"
-          --report-json "$GITHUB_WORKSPACE/build/sentinel/sentinel.json"
-          --facts-json "$GITHUB_WORKSPACE/build/sentinel/sentinel-facts.json"
+          python -S .test-deps/sentinel/erroroadrunner/erroroadrunner.py run --timeout 300 --summary
+          --junit reports/junit.xml
+          --report-json build/sentinel/sentinel.json --facts-json build/sentinel/sentinel-facts.json
           --require "finishes=timed_out == false" --require "not_hung=hung == false"
           --expect "keeps_talking=longest_silence_seconds < 120" --
-          uv run --locked --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" pytest -q -c pyproject.toml pythdragoras/tests --junitxml="$GITHUB_WORKSPACE/reports/junit.xml"
+          uv run --directory .test-deps/aoi --locked --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" pytest -q -c pyproject.toml pythdragoras/tests --junitxml="$GITHUB_WORKSPACE/reports/junit.xml"
       # 🎭 NagoyAction gates that observation on the propositions declared above; PythDRagoras judges each condition.
       - name: Gate and preserve the suite observation
         if: ${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}
@@ -142,7 +141,6 @@ jobs:
         with:
           stage: gate
           path: .test-deps/sentinel
-          observation: build/sentinel
           scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}
           artifact: sentinel-py${{ matrix.python }}
       - name: Preserve JUnit report
