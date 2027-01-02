@@ -10,8 +10,10 @@ Four capabilities are provided:
    standard Y-X'-Y''), "YXZ", and "XYZ" conversions, decomposition with
    gimbal-lock fallbacks, and smooth periodic cyclic angle interpolation with
    analytical angular velocities.
-2. Multi-link 3D forward kinematics: arbitrary serial link chains and a
-   three-link clavicle -> scapula -> humerus shoulder convenience model.
+2. Multi-link 3D forward kinematics: arbitrary serial link chains, branching
+   skeletons with explicit parent-frame offsets, and a three-link shoulder
+   convenience model. Explicit reference bases re-express the same rotation
+   without inferring missing joint-axis twist.
 3. Anatomical three-plane slicing: exact closed-form intersection of an
    oriented 3D ellipsoid or a finite right circular cylinder with axial,
    coronal, sagittal, or arbitrary planes (including clipped cylinder caps).
@@ -59,6 +61,7 @@ __all__ = [
     "DRRProjection",
     "EllipsoidSlice",
     "KinematicsLink",
+    "JointPose",
     "LinkPose",
     "PeriodicAngleState",
     "RayEllipsoidHit",
@@ -66,11 +69,13 @@ __all__ = [
     "drr_projection_line_integral",
     "euler_to_rotation_matrix",
     "forward_kinematics_chain",
+    "forward_kinematics_skeleton",
     "interpolate_periodic_angles",
     "ray_ellipsoid_chord_length",
     "resolve_drr_view",
     "resolve_plane_normal",
     "rotation_matrix_to_euler",
+    "reexpress_rotation",
     "shoulder_chain_kinematics",
     "slice_cylinder_plane",
     "slice_ellipsoid_plane",
@@ -133,6 +138,14 @@ class LinkPose:
     direction: Vec3
     rotation: Mat3
     length: float
+
+
+@dataclass(frozen=True, slots=True)
+class JointPose:
+    """World-frame joint origin and orientation, indexed by skeleton declaration."""
+
+    position: Vec3
+    rotation: Mat3
 
 
 @dataclass(frozen=True, slots=True)
@@ -554,6 +567,91 @@ def forward_kinematics_chain(
         )
         pos = end_pos
     return tuple(poses)
+
+
+def forward_kinematics_skeleton(
+    parents: Sequence[int],
+    offsets: Sequence[Vec3],
+    local_rotations: Sequence[Mat3],
+    *,
+    root_translation: Sequence[float] = (0.0, 0.0, 0.0),
+) -> tuple[JointPose, ...]:
+    """Evaluate an arbitrary rooted skeleton from known local rotation matrices.
+
+    The single root has parent -1. Other parent indices may refer to any
+    declared joint, not necessarily an earlier one. Offsets are vectors in the
+    parent's coordinate frame; the root's offset is in world coordinates.
+    A joint's rotation affects descendants, not its own offset from its parent.
+    Translation and offsets use the caller's consistent length unit. A zero
+    offset is valid (e.g. a coincident helper joint). Output order matches input
+    indices. This is forward evaluation of explicit rotations, not pose-to-
+    rotation inference or a BVH parser.
+    """
+    relation = _require_sequence(parents, "parents")
+    rest = _require_sequence(offsets, "offsets")
+    rotations = _require_sequence(local_rotations, "local_rotations")
+    count = len(relation)
+    if not count or len(rest) != count or len(rotations) != count:
+        raise ValueError("parents, offsets and local_rotations must have the same nonzero length")
+    translation = _require_vec3(root_translation, "root_translation")
+
+    roots: list[int] = []
+    children: list[list[int]] = [[] for _ in relation]
+    for index, parent in enumerate(relation):
+        if type(parent) is not int or not -1 <= parent < count or parent == index:
+            raise ValueError(f"parents[{index}] must be -1 or a distinct valid joint index")
+        if parent == -1:
+            roots.append(index)
+        else:
+            children[parent].append(index)
+    if len(roots) != 1:
+        raise ValueError("parents must define exactly one root")
+
+    vectors = [_require_vec3(value, f"offsets[{i}]") for i, value in enumerate(rest)]
+    local = [_require_rotation_matrix(value, f"local_rotations[{i}]")
+             for i, value in enumerate(rotations)]
+    root = roots[0]
+    poses: list[JointPose | None] = [None] * count
+    poses[root] = JointPose(
+        _require_finite_vec3(_add(translation, vectors[root]), f"joints[{root}].position"),
+        local[root],
+    )
+    pending = [root]
+    visited = 0
+    while pending:
+        index = pending.pop()
+        pose = poses[index]
+        assert pose is not None
+        visited += 1
+        for child in children[index]:
+            position = _require_finite_vec3(
+                _add(pose.position, _mat_vec(pose.rotation, vectors[child])),
+                f"joints[{child}].position",
+            )
+            poses[child] = JointPose(position, _mat_mul(pose.rotation, local[child]))
+            pending.append(child)
+    if visited != count:
+        raise ValueError("parents contain a cycle or a joint disconnected from the root")
+    return tuple(pose for pose in poses if pose is not None)
+
+
+def reexpress_rotation(
+    rotation: Sequence[Sequence[float]],
+    source_basis: Sequence[Sequence[float]],
+    target_basis: Sequence[Sequence[float]],
+) -> Mat3:
+    """Represent the same physical rotation in another known reference frame.
+
+    Basis matrices are proper rotations whose columns give each local axis
+    in one shared world frame. If C maps source coordinates into target
+    coordinates, the target rotation is C R C^T. Without these explicit axes,
+    joint positions alone cannot determine a missing twist.
+    """
+    local = _require_rotation_matrix(rotation, "rotation")
+    source = _require_rotation_matrix(source_basis, "source_basis")
+    target = _require_rotation_matrix(target_basis, "target_basis")
+    change = _mat_mul(_mat_transpose(target), source)
+    return _mat_mul(_mat_mul(change, local), _mat_transpose(change))
 
 
 def shoulder_chain_kinematics(

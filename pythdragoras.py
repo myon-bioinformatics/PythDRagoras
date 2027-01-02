@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import math
 from functools import lru_cache
+from fractions import Fraction
 
 _EPS = math.ulp(1.0)
 
@@ -362,6 +363,102 @@ def _t(A):
 def _mul(A, B):
     Bt = _t(B)
     return [[math.fsum(a * b for a, b in zip(row, col)) for col in Bt] for row in A]
+
+
+def _checked_prime(prime: int) -> int:
+    """Bound trial-division validation to a 31-bit prime modulus."""
+    if type(prime) is not int or not 2 <= prime <= 2**31 - 1:
+        raise ValueError("prime must be an integer between 2 and 2**31 - 1")
+    if prime == 2:
+        return prime
+    if prime % 2 == 0 or any(prime % d == 0 for d in range(3, math.isqrt(prime) + 1, 2)):
+        raise ValueError("modulus must be prime")
+    return prime
+
+
+def _exact_rational(value: int | Fraction) -> Fraction:
+    if type(value) not in (int, Fraction):
+        raise ValueError("exact rational input must be an integer or Fraction")
+    return Fraction(value)
+
+
+def rational_p_adic_valuation(value: int | Fraction, prime: int) -> int | None:
+    """Return v_p(q) exactly, with None representing v_p(0) = +infinity.
+
+    Definition and product formula: MIT 18.785 (2015), Lecture 1, sec. 1.3.
+    https://math.mit.edu/classes/18.785/2015fa/LectureNotes1.pdf
+    """
+    p = _checked_prime(prime)
+    q = _exact_rational(value)
+    if not q:
+        return None
+
+    def exponent(n: int) -> int:
+        result = 0
+        while n % p == 0:
+            n //= p
+            result += 1
+        return result
+
+    return exponent(abs(q.numerator)) - exponent(q.denominator)
+
+
+def rational_p_adic_absolute(value: int | Fraction, prime: int) -> Fraction:
+    """Return |q|_p = p**(-v_p(q)) without a floating-point conversion."""
+    valuation = rational_p_adic_valuation(value, prime)
+    return Fraction(0) if valuation is None else Fraction(prime) ** (-valuation)
+
+
+def exact_matrix_rank(matrix, *, prime: int | None = None) -> int:
+    """Rank over Q, or over F_p when a prime modulus is given.
+
+    Entries are integers/Fractions only. Reduction into F_p requires nonzero
+    denominators modulo p. Do not round, use a tolerance, or reuse an SVD of
+    real floats for this distinct algebraic operation. The matrix is unchanged.
+    """
+    p = _checked_prime(prime) if prime is not None else None
+    if type(matrix) not in (list, tuple) or not 1 <= len(matrix) <= 256:
+        raise ValueError("matrix must contain 1 through 256 rows")
+    if type(matrix[0]) not in (list, tuple) or not 1 <= len(matrix[0]) <= 256:
+        raise ValueError("matrix must contain 1 through 256 columns")
+    columns = len(matrix[0])
+    rows = []
+    for row in matrix:
+        if type(row) not in (list, tuple) or len(row) != columns:
+            raise ValueError("matrix must be rectangular")
+        values = []
+        for value in row:
+            q = _exact_rational(value)
+            if p is None:
+                values.append(q)
+            else:
+                if q.denominator % p == 0:
+                    raise ValueError("denominator is not invertible modulo prime")
+                values.append(q.numerator * pow(q.denominator, -1, p) % p)
+        rows.append(values)
+    rank = 0
+    for column in range(columns):
+        pivot = next((i for i in range(rank, len(rows)) if rows[i][column]), None)
+        if pivot is None:
+            continue
+        rows[rank], rows[pivot] = rows[pivot], rows[rank]
+        lead = rows[rank][column]
+        inverse = pow(lead, -1, p) if p is not None else 0
+        for i in range(rank + 1, len(rows)):
+            if not rows[i][column]:
+                continue
+            if p is None:
+                factor = rows[i][column] / lead
+                for j in range(column, columns):
+                    rows[i][j] -= factor * rows[rank][j]
+            else:
+                factor = rows[i][column] * inverse % p
+                for j in range(column, columns):
+                    rows[i][j] = (rows[i][j] - factor * rows[rank][j]) % p
+        rank += 1
+        if rank == len(rows):
+            break
+    return rank
 
 
 def svd(A) -> tuple[list[list[float]], list[float], list[list[float]]]:

@@ -219,6 +219,115 @@ class ForwardKinematicsTests(unittest.TestCase):
         self.assertEqual(poses[0].end_position, (2.0, 0.0, 0.0))
 
 
+class BranchingSkeletonTests(unittest.TestCase):
+    identity = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    z90 = ((0, -1, 0), (1, 0, 0), (0, 0, 1))
+    zminus90 = ((0, 1, 0), (-1, 0, 0), (0, 0, 1))
+    x90 = ((1, 0, 0), (0, 0, -1), (0, 1, 0))
+
+    def test_invented_dog_branches_and_out_of_order_root(self):
+        # A trunk root with separate limbs, tail and a coincident helper.
+        parents = (3, 3, 0, -1, 3, 1)
+        offsets = ((1, 0, 0), (-1, 0, 0), (0, 0, -1),
+                   (1, 0, 0), (0, 1, 0), (0, 0, 0))
+        local = (self.x90, self.identity, self.identity,
+                 self.z90, self.identity, self.identity)
+        poses = jk.forward_kinematics_skeleton(
+            parents, offsets, local, root_translation=(10, 20, 30))
+        self.assertEqual(tuple(p.position for p in poses),
+                         ((11, 21, 30), (11, 19, 30), (10, 21, 30),
+                          (11, 20, 30), (10, 20, 30), (11, 19, 30)))
+        self.assertEqual(poses[2].rotation, _mat_mul(self.z90, self.x90))
+        self.assertEqual(poses[4].rotation, self.z90)
+        # A joint declaration permutation must not alter physical poses.
+        permutation = (3, 4, 2, 5, 0, 1)
+        index = {old: new for new, old in enumerate(permutation)}
+        reordered = jk.forward_kinematics_skeleton(
+            tuple(-1 if parents[j] == -1 else index[parents[j]] for j in permutation),
+            tuple(offsets[j] for j in permutation),
+            tuple(local[j] for j in permutation), root_translation=(10, 20, 30))
+        self.assertEqual(reordered, tuple(poses[j] for j in permutation))
+
+    def test_invented_eagle_symmetric_wing_tips(self):
+        parents = (-1, 0, 1, 0, 3, 0)
+        offsets = ((0, 0, 0), (-1, 0, 0), (-1, 0, 0),
+                   (1, 0, 0), (1, 0, 0), (0, -2, 0))
+        local = (self.identity, self.zminus90, self.identity,
+                 self.z90, self.identity, self.identity)
+        poses = jk.forward_kinematics_skeleton(parents, offsets, local)
+        self.assertEqual(tuple(p.position for p in poses),
+                         ((0, 0, 0), (-1, 0, 0), (-1, 1, 0),
+                          (1, 0, 0), (1, 1, 0), (0, -2, 0)))
+        for i in range(1, len(poses)):
+            self.assertAlmostEqual(_dist(poses[i].position, poses[parents[i]].position),
+                                   _dist(offsets[i], (0, 0, 0)))
+
+    def test_serial_chain_agrees_with_existing_api(self):
+        links = (
+            jk.KinematicsLink("first", 2.0, (1, 0, 0), (.2, -.3, .4), "XYZ"),
+            jk.KinematicsLink("second", 1.5, (0, 1, 0), (-.5, .1, .7), "YXZ"),
+        )
+        expected = jk.forward_kinematics_chain((3, 4, 5), links)
+        poses = jk.forward_kinematics_skeleton(
+            (-1, 0, 1), ((0, 0, 0), (2, 0, 0), (0, 1.5, 0)),
+            (jk.euler_to_rotation_matrix(links[0].angles, links[0].order),
+             jk.euler_to_rotation_matrix(links[1].angles, links[1].order),
+             self.identity), root_translation=(3, 4, 5))
+        for i, link in enumerate(expected):
+            self.assertEqual(poses[i].position, link.start_position)
+            self.assertEqual(poses[i].rotation, link.rotation)
+            for got, want in zip(poses[i + 1].position, link.end_position):
+                self.assertAlmostEqual(got, want)
+
+    def test_explicit_basis_reexpression_preserves_physical_vector(self):
+        source, target, rotation = self.z90, self.x90, self.zminus90
+        converted = jk.reexpress_rotation(rotation, source, target)
+        # Compare physical action on a vector represented in both frames.
+        v = (2, -3, 5)
+        source_vector = _mat_vec(_mat_t(source), v)
+        target_vector = _mat_vec(_mat_t(target), v)
+        self.assertEqual(_mat_vec(source, _mat_vec(rotation, source_vector)),
+                         _mat_vec(target, _mat_vec(converted, target_vector)))
+        self.assertEqual(jk.reexpress_rotation(converted, target, source), rotation)
+        self.assertEqual(jk.reexpress_rotation(rotation, source, source), rotation)
+        self.assertAlmostEqual(_mat_det(converted), 1.0)
+
+    def test_deep_skeleton_does_not_depend_on_python_recursion(self):
+        count = 1500
+        poses = jk.forward_kinematics_skeleton(
+            (-1, *range(count - 1)), ((1, 0, 0),) * count, (self.identity,) * count)
+        self.assertEqual(len(poses), count)
+        self.assertEqual(poses[-1].position, (float(count), 0, 0))
+
+    def test_rejects_invalid_skeleton_and_frames(self):
+        unit, zero = self.identity, (0, 0, 0)
+        invalid = (
+            ((), (), ()),
+            ((0,), (zero,), (unit,)),
+            ((-1, -1), (zero, zero), (unit, unit)),
+            ((-1, 2, 1), (zero,)*3, (unit,)*3),
+            ((1, 0), (zero, zero), (unit, unit)),
+            ((-1, True), (zero, zero), (unit, unit)),
+            ((-1, 2), (zero, zero), (unit, unit)),
+            ((-1,), (), (unit,)),
+            ((-1,), ((math.nan, 0, 0),), (unit,)),
+            ((-1,), ((True, 0, 0),), (unit,)),
+            ((-1,), (zero,), (((-1, 0, 0), (0, 1, 0), (0, 0, 1)),)),
+        )
+        for parents, offsets, rotations in invalid:
+            with self.subTest(parents=parents, offsets=offsets):
+                with self.assertRaises(ValueError):
+                    jk.forward_kinematics_skeleton(parents, offsets, rotations)
+        with self.assertRaises(ValueError):
+            jk.forward_kinematics_skeleton((-1,), ((1e308, 0, 0),), (unit,),
+                                           root_translation=(1e308, 0, 0))
+        reflection = ((-1, 0, 0), (0, 1, 0), (0, 0, 1))
+        for matrices in ((reflection, unit, unit), (unit, reflection, unit),
+                         (unit, unit, reflection), (unit, unit, ((0, 0, 0),)*3)):
+            with self.assertRaises(ValueError):
+                jk.reexpress_rotation(*matrices)
+
+
 class EllipsoidSlicingTests(unittest.TestCase):
     def test_axis_aligned_standard_planes(self):
         identity = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
